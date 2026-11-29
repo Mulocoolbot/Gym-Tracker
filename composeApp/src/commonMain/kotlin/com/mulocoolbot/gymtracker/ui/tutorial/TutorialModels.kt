@@ -161,10 +161,11 @@ internal fun computeTutorialConnector(
     cardAnchorInsetPx: Float,
     minConnectorGapPx: Float
 ): TutorialConnectorGeometry {
-    val anchorX = spotlightRect.center.x.coerceIn(
-        (cardLeftPx + cardAnchorInsetPx).coerceAtMost(cardRightPx),
-        (cardRightPx - cardAnchorInsetPx).coerceAtLeast(cardLeftPx)
-    )
+    val safeRight = cardRightPx.coerceAtLeast(cardLeftPx)
+    val midX = (cardLeftPx + safeRight) * 0.5f
+    val minAnchorX = (cardLeftPx + cardAnchorInsetPx).coerceAtMost(midX)
+    val maxAnchorX = (safeRight - cardAnchorInsetPx).coerceAtLeast(minAnchorX)
+    val anchorX = spotlightRect.center.x.coerceIn(minAnchorX, maxAnchorX)
     val ringAnchor = if (placeCardBelow) {
         Offset(spotlightRect.center.x, spotlightRect.bottom)
     } else {
@@ -216,7 +217,22 @@ internal fun computeTutorialOverlayLayout(
     minConnectorGapPx: Float
 ): TutorialOverlayLayout {
     val hasContainer = containerWidth > 0f && containerHeight > 0f
-    val minSpotlightTop = if (hasContainer && containerHeight > topSafeInsetPx + padPx) {
+    if (!hasContainer) {
+        val minCardTop = topSafeInsetPx + edgeMarginPx
+        return TutorialOverlayLayout(
+            spotlightRect = Rect.Zero,
+            hasSpotlight = false,
+            placeCardBelow = true,
+            cardTopPx = minCardTop,
+            cardLeftPx = cardHorizontalMarginPx,
+            cardRightPx = cardHorizontalMarginPx + 1f,
+            showConnector = false,
+            cardAnchor = Offset.Zero,
+            ringAnchor = Offset.Zero,
+            cornerRadiusPx = maxCornerPx
+        )
+    }
+    val minSpotlightTop = if (containerHeight > topSafeInsetPx + padPx) {
         topSafeInsetPx.coerceAtLeast(padPx)
     } else {
         padPx

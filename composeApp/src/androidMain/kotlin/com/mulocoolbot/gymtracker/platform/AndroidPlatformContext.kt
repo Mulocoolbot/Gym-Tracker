@@ -9,7 +9,7 @@ object AndroidPlatformContext {
 
     fun init(context: Context) {
         if (appContext == null) {
-            appContext = context.applicationContext
+            appContext = runCatching { context.applicationContext }.getOrNull() ?: context
         }
     }
 

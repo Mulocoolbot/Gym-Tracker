@@ -30,6 +30,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -42,12 +43,14 @@ import com.mulocoolbot.gymtracker.ui.theme.CardSurface
 import com.mulocoolbot.gymtracker.ui.theme.OnVolt
 import com.mulocoolbot.gymtracker.ui.theme.TextPrimary
 import com.mulocoolbot.gymtracker.ui.theme.VoltAccent
+import kotlinx.coroutines.delay
 
 @SuppressLint("BatteryLife")
 @Composable
 fun SystemPermissionsRequester() {
     val context = LocalContext.current
     var showExactAlarmDialog by remember { mutableStateOf(false) }
+    var hasEvaluatedPermissions by rememberSaveable { mutableStateOf(false) }
 
     val batteryLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
@@ -59,9 +62,11 @@ fun SystemPermissionsRequester() {
         contract = ActivityResultContracts.RequestPermission()
     ) {
         if (needsBatteryOptimizationExemption(context)) {
-            runCatching {
-                batteryLauncher.launch(buildIgnoreBatteryOptimizationsIntent(context))
-            }.onFailure {
+            val intent = buildIgnoreBatteryOptimizationsIntent(context)
+            if (intent.resolveActivity(context.packageManager) != null) {
+                runCatching { batteryLauncher.launch(intent) }
+                    .onFailure { showExactAlarmDialog = needsExactAlarmPermission(context) }
+            } else {
                 showExactAlarmDialog = needsExactAlarmPermission(context)
             }
         } else {
@@ -76,15 +81,12 @@ fun SystemPermissionsRequester() {
     }
 
     LaunchedEffect(Unit) {
+        if (hasEvaluatedPermissions) return@LaunchedEffect
+        hasEvaluatedPermissions = true
+        delay(350L)
         if (needsNotificationPermission(context)) {
             runCatching {
                 notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-            }
-        } else if (needsBatteryOptimizationExemption(context)) {
-            runCatching {
-                batteryLauncher.launch(buildIgnoreBatteryOptimizationsIntent(context))
-            }.onFailure {
-                showExactAlarmDialog = needsExactAlarmPermission(context)
             }
         } else {
             showExactAlarmDialog = needsExactAlarmPermission(context)

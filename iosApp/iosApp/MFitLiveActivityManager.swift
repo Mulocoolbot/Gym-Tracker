@@ -163,9 +163,10 @@ final class MFitLiveActivityManager {
     private func scheduleTimerExpiryFallback(until endDate: Date) {
         let remainingSeconds = endDate.timeIntervalSinceNow
         guard remainingSeconds > 0 else { return }
+        let clampedSeconds = min(max(remainingSeconds, 0), 86_400)
 
         timerExpiryTask = Task { [weak self] in
-            let delayNanos = UInt64((remainingSeconds + 0.15) * 1_000_000_000)
+            let delayNanos = UInt64((clampedSeconds + 0.15) * 1_000_000_000)
             try? await Task.sleep(nanoseconds: delayNanos)
             guard !Task.isCancelled else { return }
             self?.handleTimerExpired()

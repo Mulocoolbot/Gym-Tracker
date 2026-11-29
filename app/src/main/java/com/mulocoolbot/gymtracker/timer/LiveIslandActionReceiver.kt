@@ -4,11 +4,13 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import com.mulocoolbot.gymtracker.platform.AndroidPlatformContext
 import com.mulocoolbot.gymtracker.platform.LiveIslandActionDispatcher
 
 class LiveIslandActionReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent?) {
+        AndroidPlatformContext.init(context)
         when (intent?.action) {
             ACTION_STOP_REST_TIMER -> {
                 LiveIslandActionDispatcher.onStopRestTimerFromIsland()

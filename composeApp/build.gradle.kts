@@ -52,6 +52,9 @@ kotlin {
         androidMain.dependencies {
             implementation(libs.androidx.activity.compose)
         }
+        androidUnitTest.dependencies {
+            implementation(libs.androidx.sqlite.bundled.jvm)
+        }
     }
 }
 
@@ -81,6 +84,10 @@ android {
 
     defaultConfig {
         minSdk = 26
+    }
+
+    testOptions {
+        unitTests.isReturnDefaultValues = true
     }
 
     compileOptions {

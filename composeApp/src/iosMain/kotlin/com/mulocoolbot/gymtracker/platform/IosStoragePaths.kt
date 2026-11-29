@@ -7,12 +7,20 @@ import platform.Foundation.NSFileManager
 import platform.Foundation.NSUserDomainMask
 
 internal fun iosDocumentDirectory(): String {
-    val url = NSFileManager.defaultManager.URLForDirectory(
+    val fileManager = NSFileManager.defaultManager
+    val url = fileManager.URLForDirectory(
         directory = NSDocumentDirectory,
         inDomain = NSUserDomainMask,
         appropriateForURL = null,
-        create = false,
+        create = true,
         error = null
     )
-    return requireNotNull(url?.path) { "Unable to resolve iOS NSDocumentDirectory" }
+    val path = requireNotNull(url?.path) { "Unable to resolve iOS NSDocumentDirectory" }
+    fileManager.createDirectoryAtPath(
+        path = path,
+        withIntermediateDirectories = true,
+        attributes = null,
+        error = null
+    )
+    return path
 }

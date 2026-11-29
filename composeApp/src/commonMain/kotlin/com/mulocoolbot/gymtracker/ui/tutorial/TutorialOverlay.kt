@@ -199,44 +199,46 @@ fun TutorialOverlay(
                 }
             }
     ) {
-        TutorialSpotlightBackdrop(
-            backdropLayer = backdropLayer,
-            scrimColor = scrimColor,
-            hasSpotlight = targetLayout.hasSpotlight,
-            spotlight = animatedSpotlight,
-            maxCornerPx = maxCornerPx,
-            secondarySpotlight = secondarySpotlight
-        )
-
-        if (targetLayout.hasSpotlight && animatedSpotlight.width > 2f && animatedSpotlight.height > 2f) {
-            TutorialSpotlightRingAndConnector(
+        if (containerSize.width > 0 && containerSize.height > 0) {
+            TutorialSpotlightBackdrop(
+                backdropLayer = backdropLayer,
+                scrimColor = scrimColor,
+                hasSpotlight = targetLayout.hasSpotlight,
                 spotlight = animatedSpotlight,
                 maxCornerPx = maxCornerPx,
-                placeCardBelow = targetLayout.placeCardBelow,
-                cardTopPx = animatedCardTop,
-                cardHeightPx = cardHeightPx,
-                cardHorizontalMarginPx = cardHorizontalMarginPx,
-                cardAnchorInsetPx = cardAnchorInsetPx,
-                minConnectorGapPx = minConnectorGapPx,
                 secondarySpotlight = secondarySpotlight
             )
-        }
 
-        TutorialExplanationCard(
-            uiState = uiState,
-            onSkip = onSkip,
-            onNext = onNext,
-            onDone = onDone,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .offset { IntOffset(0, animatedCardTop.roundToInt()) }
-                .onSizeChanged { measured ->
-                    if (measured.height > 0) {
-                        cardHeightPx = measured.height.toFloat()
+            if (targetLayout.hasSpotlight && animatedSpotlight.width > 2f && animatedSpotlight.height > 2f) {
+                TutorialSpotlightRingAndConnector(
+                    spotlight = animatedSpotlight,
+                    maxCornerPx = maxCornerPx,
+                    placeCardBelow = targetLayout.placeCardBelow,
+                    cardTopPx = animatedCardTop,
+                    cardHeightPx = cardHeightPx,
+                    cardHorizontalMarginPx = cardHorizontalMarginPx,
+                    cardAnchorInsetPx = cardAnchorInsetPx,
+                    minConnectorGapPx = minConnectorGapPx,
+                    secondarySpotlight = secondarySpotlight
+                )
+            }
+
+            TutorialExplanationCard(
+                uiState = uiState,
+                onSkip = onSkip,
+                onNext = onNext,
+                onDone = onDone,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .offset { IntOffset(0, animatedCardTop.roundToInt()) }
+                    .onSizeChanged { measured ->
+                        if (measured.height > 0) {
+                            cardHeightPx = measured.height.toFloat()
+                        }
                     }
-                }
-        )
+            )
+        }
     }
 }
 
@@ -283,7 +285,7 @@ private fun TutorialSpotlightBackdrop(
                 }
             }
     ) {
-        if (backdropLayer != null) {
+        if (backdropLayer != null && backdropLayer.size.width > 0 && backdropLayer.size.height > 0) {
             Canvas(
                 modifier = Modifier
                     .fillMaxSize()

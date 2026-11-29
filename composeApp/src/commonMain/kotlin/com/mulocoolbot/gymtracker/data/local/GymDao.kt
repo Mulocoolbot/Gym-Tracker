@@ -7,7 +7,6 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Update
-import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -19,7 +18,7 @@ interface GymDao {
     @Query("SELECT * FROM user_profile LIMIT 1")
     suspend fun getUserProfile(): UserProfileEntity?
 
-    @Upsert
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertUserProfile(profile: UserProfileEntity)
 
     @Query("DELETE FROM user_profile")
@@ -91,10 +90,10 @@ interface GymDao {
     @Query("SELECT * FROM workout_plan ORDER BY dayOfWeek ASC")
     suspend fun getWorkoutPlans(): List<WorkoutPlanEntity>
 
-    @Upsert
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertWorkoutPlans(plans: List<WorkoutPlanEntity>)
 
-    @Upsert
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertWorkoutPlan(plan: WorkoutPlanEntity)
 
     @Query("SELECT * FROM exercise_history ORDER BY lastUsedMillis DESC")
@@ -103,10 +102,10 @@ interface GymDao {
     @Query("SELECT * FROM exercise_history ORDER BY lastUsedMillis DESC")
     suspend fun getExerciseHistory(): List<ExerciseHistoryEntity>
 
-    @Upsert
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertExerciseHistory(exercise: ExerciseHistoryEntity)
 
-    @Upsert
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertExerciseHistories(exercises: List<ExerciseHistoryEntity>)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)

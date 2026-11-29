@@ -4,10 +4,13 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
@@ -21,7 +24,12 @@ class SessionPreferences(
     private val onRemoteAuthSync: ((email: String, password: String, isRegister: Boolean) -> Unit)? = null
 ) {
 
-    val authSessionFlow: Flow<AuthSession> = dataStore.data.map { prefs ->
+    private val safePreferencesFlow: Flow<Preferences> = dataStore.data.catch { throwable ->
+        if (throwable is CancellationException) throw throwable
+        emit(emptyPreferences())
+    }
+
+    val authSessionFlow: Flow<AuthSession> = safePreferencesFlow.map { prefs ->
         AuthSession(
             uid = prefs[KEY_UID].orEmpty(),
             googleEmail = prefs[KEY_GOOGLE_EMAIL],
@@ -36,11 +44,11 @@ class SessionPreferences(
         )
     }
 
-    val registeredEmailsFlow: Flow<Set<String>> = dataStore.data.map { prefs ->
+    val registeredEmailsFlow: Flow<Set<String>> = safePreferencesFlow.map { prefs ->
         extractRegisteredEmails(prefs)
     }
 
-    val restTimerPreferencesFlow: Flow<RestTimerPreferences> = dataStore.data.map { prefs ->
+    val restTimerPreferencesFlow: Flow<RestTimerPreferences> = safePreferencesFlow.map { prefs ->
         RestTimerPreferences(
             warmupSeconds = prefs[KEY_REST_WARMUP_SECONDS] ?: 60,
             normalSeconds = prefs[KEY_REST_NORMAL_SECONDS] ?: 120,
@@ -63,7 +71,7 @@ class SessionPreferences(
     suspend fun isEmailRegistered(email: String): Boolean {
         val normalized = normalizeEmail(email)
         if (normalized.isEmpty()) return false
-        val prefs = dataStore.data.first()
+        val prefs = safePreferencesFlow.first()
         return normalized in extractRegisteredEmails(prefs)
     }
 

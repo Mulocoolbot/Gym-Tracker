@@ -14,6 +14,7 @@ import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.mulocoolbot.gymtracker.R
+import com.mulocoolbot.gymtracker.platform.AndroidPlatformContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -36,10 +37,13 @@ class RestTimerService : Service() {
     private var lastNotifiedSeconds: Int = -1
     private var lastSyncedEndTimeMillis: Long = 0L
     private var isWorkoutOngoing: Boolean = false
+    private var isInForeground: Boolean = false
     private var ongoingLabel: String = WorkoutLiveIslandState.DEFAULT_ONGOING_LABEL
 
     override fun onCreate() {
         super.onCreate()
+        AndroidPlatformContext.init(this)
+        isServiceRunning = true
         notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         alarmManager = getSystemService(Context.ALARM_SERVICE) as AlarmManager
         alarmPlayer = GymAlarmPlayer(this)
@@ -57,23 +61,29 @@ class RestTimerService : Service() {
                 isWorkoutOngoing = true
                 handleStartTimer(durationMillis, label, appliedInMemory)
             }
+
             ACTION_ADJUST_TIMER -> {
                 val deltaSeconds = intent.getIntExtra(EXTRA_DELTA_SECONDS, 0)
                 val appliedInMemory = intent.getBooleanExtra(EXTRA_APPLIED_IN_MEMORY, false)
                 handleAdjustTimer(deltaSeconds, appliedInMemory)
             }
+
             ACTION_SYNC_LIVE_ISLAND -> handleSyncLiveIsland(intent)
             ACTION_TRIGGER_ALARM -> {
                 val expectedEndEpochMs = intent.getLongExtra(EXTRA_END_EPOCH_MS, 0L)
                 handleTriggerAlarm(expectedEndEpochMs)
             }
+
             ACTION_STOP_REST_TIMER, ACTION_DISMISS_ALARM -> handleStopRestTimerOnly()
             ACTION_STOP_WORKOUT -> handleStopWorkoutAndReset()
+            else -> handleStopWorkoutAndReset()
         }
         return START_NOT_STICKY
     }
 
     override fun onDestroy() {
+        isServiceRunning = false
+        isInForeground = false
         tickerJob?.cancel()
         alarmSilenceJob?.cancel()
         alarmPlayer.stopAlarm()
@@ -99,6 +109,7 @@ class RestTimerService : Service() {
                 )
                 promoteToForeground(notification)
             }
+
             WorkoutLiveIslandState.MODE_REST_TIMER -> {
                 isWorkoutOngoing = true
                 val endEpochMs = intent.getLongExtra(EXTRA_END_EPOCH_MS, 0L)
@@ -289,14 +300,20 @@ class RestTimerService : Service() {
             )
             promoteToForeground(notification)
         } else {
+            ensureForegroundBeforeImmediateStop()
+            isServiceRunning = false
+            isInForeground = false
             notificationManager.cancel(NOTIFICATION_ID)
-            stopForeground(STOP_FOREGROUND_REMOVE)
+            runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
             stopSelf()
         }
     }
 
     private fun handleStopWorkoutAndReset() {
+        ensureForegroundBeforeImmediateStop()
         isWorkoutOngoing = false
+        isServiceRunning = false
+        isInForeground = false
         tickerJob?.cancel()
         alarmSilenceJob?.cancel()
         cancelBackupAlarm()
@@ -304,8 +321,19 @@ class RestTimerService : Service() {
         controller.dismissOrSkip()
         lastSyncedEndTimeMillis = 0L
         notificationManager.cancel(NOTIFICATION_ID)
-        stopForeground(STOP_FOREGROUND_REMOVE)
+        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
         stopSelf()
+    }
+
+    private fun ensureForegroundBeforeImmediateStop() {
+        if (!isInForeground) {
+            val fallback = LiveUpdateNotificationHelper.buildWorkoutOngoingNotification(
+                context = this,
+                channelId = CHANNEL_ID_LIVE_ISLAND,
+                label = ongoingLabel
+            )
+            promoteToForeground(fallback)
+        }
     }
 
     private fun promoteToForeground(notification: Notification) {
@@ -319,6 +347,7 @@ class RestTimerService : Service() {
             } else {
                 startForeground(NOTIFICATION_ID, notification)
             }
+            isInForeground = true
         }.onFailure {
             notificationManager.notify(NOTIFICATION_ID, notification)
         }
@@ -437,6 +466,9 @@ class RestTimerService : Service() {
         private const val ALARM_REQUEST_CODE = 2001
         private const val DISMISS_REQUEST_CODE = 2003
 
+        @Volatile
+        private var isServiceRunning: Boolean = false
+
         fun syncLiveIslandState(context: Context, state: WorkoutLiveIslandState) {
             when (state) {
                 is WorkoutLiveIslandState.Inactive -> stopWorkoutLiveIsland(context)
@@ -448,6 +480,7 @@ class RestTimerService : Service() {
                     }
                     startForegroundCompat(context, intent)
                 }
+
                 is WorkoutLiveIslandState.RestTimerActive -> {
                     val intent = Intent(context, RestTimerService::class.java).apply {
                         action = ACTION_SYNC_LIVE_ISLAND
@@ -493,6 +526,10 @@ class RestTimerService : Service() {
         }
 
         fun stopRestTimerOnly(context: Context) {
+            if (!isServiceRunning) {
+                cancelLiveNotificationDirectly(context)
+                return
+            }
             val intent = Intent(context, RestTimerService::class.java).apply {
                 action = ACTION_STOP_REST_TIMER
             }
@@ -500,13 +537,25 @@ class RestTimerService : Service() {
         }
 
         fun stopWorkoutLiveIsland(context: Context) {
+            if (!isServiceRunning) {
+                cancelLiveNotificationDirectly(context)
+                return
+            }
             val intent = Intent(context, RestTimerService::class.java).apply {
                 action = ACTION_STOP_WORKOUT
             }
             runCatching { context.startService(intent) }
         }
 
+        private fun cancelLiveNotificationDirectly(context: Context) {
+            runCatching {
+                val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                manager?.cancel(NOTIFICATION_ID)
+            }
+        }
+
         private fun startForegroundCompat(context: Context, intent: Intent) {
+            isServiceRunning = true
             runCatching {
                 ContextCompat.startForegroundService(context, intent)
             }.onFailure {

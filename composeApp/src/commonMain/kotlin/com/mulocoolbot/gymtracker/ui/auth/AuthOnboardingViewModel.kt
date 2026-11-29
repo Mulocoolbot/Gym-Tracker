@@ -17,11 +17,13 @@ import com.mulocoolbot.gymtracker.platform.createAuthBridge
 import com.mulocoolbot.gymtracker.util.currentEpochMillis
 import com.mulocoolbot.gymtracker.util.parseDecimalInput
 import com.mulocoolbot.gymtracker.util.todayLocalDate
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
@@ -84,7 +86,10 @@ class AuthOnboardingViewModel(
 
     val uiState: StateFlow<AuthOnboardingUiState> = combine(
         repository.authSession,
-        repository.userProfile,
+        repository.userProfile.catch { throwable ->
+            if (throwable is CancellationException) throw throwable
+            emit(null)
+        },
         otpFlowState
     ) { session, profile, otpState ->
         AuthOnboardingUiState(
@@ -116,12 +121,16 @@ class AuthOnboardingViewModel(
 
     init {
         viewModelScope.launch {
-            val initialSession = repository.authSession.first()
-            if (initialSession.isAuthenticated && initialSession.isProfileCompleted) {
-                if (!initialSession.shouldShowTutorial && !initialSession.hasCompletedTutorial) {
-                    repository.completeTutorial()
+            try {
+                val initialSession = repository.authSession.first()
+                if (initialSession.isAuthenticated && initialSession.isProfileCompleted) {
+                    if (!initialSession.shouldShowTutorial && !initialSession.hasCompletedTutorial) {
+                        repository.completeTutorial()
+                    }
+                    repository.evaluateStreakOnLaunch(todayLocalDate().toEpochDays().toLong())
                 }
-                repository.evaluateStreakOnLaunch(todayLocalDate().toEpochDays().toLong())
+            } catch (throwable: Throwable) {
+                if (throwable is CancellationException) throw throwable
             }
         }
     }

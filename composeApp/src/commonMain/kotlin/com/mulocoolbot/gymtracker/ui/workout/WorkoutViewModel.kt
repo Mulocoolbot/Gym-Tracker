@@ -21,6 +21,7 @@ import com.mulocoolbot.gymtracker.util.formatTwoDigits
 import com.mulocoolbot.gymtracker.util.parseDecimalInput
 import com.mulocoolbot.gymtracker.util.todayLocalDate
 import kotlin.jvm.JvmName
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -246,25 +247,31 @@ class WorkoutViewModel internal constructor(
 
         elapsedTickerJob?.cancel()
         elapsedTickerJob = viewModelScope.launch(Dispatchers.Default) {
-            while (isActive && sessionDraft.value.isWorkoutActive) {
-                delay(1_000L)
-                refreshCurrentDayIfNeeded()
-                val startMillis = sessionDraft.value.sessionStartMillis
-                if (startMillis > 0L && sessionDraft.value.isWorkoutActive) {
-                    val nowMillis = currentEpochMillis()
-                    val elapsed = ((nowMillis - startMillis) / 1_000L).coerceAtLeast(0L)
-                    val calories = WorkoutCalculator.calculateCalories(
-                        weightKg = currentUserWeightKg(),
-                        startMillis = startMillis,
-                        endMillis = nowMillis
-                    )
-                    sessionDraft.update {
-                        if (!it.isWorkoutActive) it else it.copy(
-                            elapsedSeconds = elapsed,
-                            liveCaloriesBurned = calories
+            try {
+                while (isActive && sessionDraft.value.isWorkoutActive) {
+                    delay(1_000L)
+                    if (!isActive || !sessionDraft.value.isWorkoutActive) break
+                    refreshCurrentDayIfNeeded()
+                    val startMillis = sessionDraft.value.sessionStartMillis
+                    if (startMillis > 0L && sessionDraft.value.isWorkoutActive) {
+                        val nowMillis = currentEpochMillis()
+                        val elapsed = ((nowMillis - startMillis) / 1_000L).coerceAtLeast(0L)
+                        val calories = WorkoutCalculator.calculateCalories(
+                            weightKg = currentUserWeightKg(),
+                            startMillis = startMillis,
+                            endMillis = nowMillis
                         )
+                        sessionDraft.update {
+                            if (!it.isWorkoutActive) it else it.copy(
+                                elapsedSeconds = elapsed,
+                                liveCaloriesBurned = calories
+                            )
+                        }
                     }
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: IllegalStateException) {
             }
         }
     }

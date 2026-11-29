@@ -38,8 +38,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -258,6 +260,7 @@ private fun AuthenticatedMainContent(
     val currentTutorialStep = tutorialUiState.currentStep
     val blurSupported = remember { supportsTutorialBlur() }
     val contentLayer = rememberGraphicsLayer()
+    var isBackdropRecorded by remember { mutableStateOf(false) }
 
     LaunchedEffect(currentRoute) {
         homeViewModel.refreshDateIfNeeded()
@@ -291,12 +294,19 @@ private fun AuthenticatedMainContent(
                 modifier = Modifier
                     .fillMaxSize()
                     .drawWithContent {
-                        if (isTutorialActive && blurSupported) {
+                        if (isTutorialActive && blurSupported && size.width > 0f && size.height > 0f) {
                             contentLayer.record {
                                 this@drawWithContent.drawContent()
                             }
+                            val ready = contentLayer.size.width > 0 && contentLayer.size.height > 0
+                            if (isBackdropRecorded != ready) {
+                                isBackdropRecorded = ready
+                            }
                             drawLayer(contentLayer)
                         } else {
+                            if (isBackdropRecorded) {
+                                isBackdropRecorded = false
+                            }
                             drawContent()
                         }
                     }
@@ -489,7 +499,7 @@ private fun AuthenticatedMainContent(
                 TutorialOverlay(
                     uiState = tutorialUiState,
                     targetBounds = tutorialTargets,
-                    backdropLayer = if (blurSupported) contentLayer else null,
+                    backdropLayer = if (blurSupported && isBackdropRecorded) contentLayer else null,
                     onSkip = {
                         tutorialController.onSkip(
                             onPersistCompleted = authViewModel::onCompleteTutorial,
