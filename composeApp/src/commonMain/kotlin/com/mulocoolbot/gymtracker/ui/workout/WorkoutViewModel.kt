@@ -22,7 +22,6 @@ import com.mulocoolbot.gymtracker.util.parseDecimalInput
 import com.mulocoolbot.gymtracker.util.todayLocalDate
 import kotlin.jvm.JvmName
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -246,7 +245,7 @@ class WorkoutViewModel internal constructor(
         if (!startedNow) return
 
         elapsedTickerJob?.cancel()
-        elapsedTickerJob = viewModelScope.launch(Dispatchers.Default) {
+        elapsedTickerJob = viewModelScope.launch {
             try {
                 while (isActive && sessionDraft.value.isWorkoutActive) {
                     delay(1_000L)

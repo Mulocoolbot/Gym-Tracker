@@ -10,6 +10,7 @@ import com.mulocoolbot.gymtracker.data.local.UserProfileEntity
 import com.mulocoolbot.gymtracker.data.local.WorkoutPlanEntity
 import com.mulocoolbot.gymtracker.data.repository.GymRepository
 import com.mulocoolbot.gymtracker.platform.AuthBridge
+import com.mulocoolbot.gymtracker.platform.TestViewModelScope
 import com.mulocoolbot.gymtracker.platform.createTestPreferencesPath
 import com.mulocoolbot.gymtracker.timer.RestTimerController
 import com.mulocoolbot.gymtracker.ui.auth.AppStartDestination
@@ -57,6 +58,7 @@ import okio.Path.Companion.toPath
 class Sprint6BlackBoxTestSuite {
 
     private val testDispatcher = UnconfinedTestDispatcher()
+    private val vmScope = TestViewModelScope()
 
     @BeforeTest
     fun setUp() {
@@ -65,6 +67,7 @@ class Sprint6BlackBoxTestSuite {
 
     @AfterTest
     fun tearDown() {
+        vmScope.clear()
         Dispatchers.resetMain()
     }
 
@@ -93,8 +96,9 @@ class Sprint6BlackBoxTestSuite {
 
     @Test
     fun tc_s6_01_trigger_new_user_sign_in_starts_tutorial_at_1_of_5() = runTest(testDispatcher) {
+        try {
         val (_, repository) = createEnvironment(backgroundScope, "s6_01_new_email.preferences_pb")
-        val authVm = AuthOnboardingViewModel(repository = repository, authBridge = offlineAuthBridge())
+        val authVm = vmScope.register { AuthOnboardingViewModel(repository = repository, authBridge = offlineAuthBridge()) }
 
         authVm.onOpeningAnimationFinished()
         assertEquals(AppStartDestination.WELCOME, authVm.uiState.value.destination)
@@ -128,7 +132,7 @@ class Sprint6BlackBoxTestSuite {
         assertEquals(TutorialTargetId.HOME_STREAK, uiState.currentStep.targetId)
 
         val (_, googleRepo) = createEnvironment(backgroundScope, "s6_01_new_google.preferences_pb")
-        val googleVm = AuthOnboardingViewModel(repository = googleRepo, authBridge = offlineAuthBridge())
+        val googleVm = vmScope.register { AuthOnboardingViewModel(repository = googleRepo, authBridge = offlineAuthBridge()) }
         googleVm.onOpeningAnimationFinished()
         googleVm.onBeginFromWelcome()
         googleVm.onGoogleAuthenticated("rookie.google@mfit.app", "Rookie Google")
@@ -137,17 +141,21 @@ class Sprint6BlackBoxTestSuite {
         assertTrue(TutorialController().resolveUiState(googleVm.uiState.value.authSession).isActive)
 
         val (_, createAccRepo) = createEnvironment(backgroundScope, "s6_01_create_account.preferences_pb")
-        val createAccVm = AuthOnboardingViewModel(repository = createAccRepo, authBridge = offlineAuthBridge())
+        val createAccVm = vmScope.register { AuthOnboardingViewModel(repository = createAccRepo, authBridge = offlineAuthBridge()) }
         createAccVm.onOpeningAnimationFinished()
         createAccVm.onBeginFromWelcome()
         createAccVm.onCreateAccount("direct.signup@mfit.app", "strongPass99")
         createAccVm.onSubmitProfile("Direct Signup", 946684800000L, "75.0", "180")
         assertEquals(AppStartDestination.MAIN_HOME, createAccVm.uiState.value.destination)
         assertTrue(TutorialController().resolveUiState(createAccVm.uiState.value.authSession).isActive)
+        } finally {
+            vmScope.clear()
+        }
     }
 
     @Test
     fun tc_s6_02_bypass_existing_user_or_login_mode_never_shows_tutorial() = runTest(testDispatcher) {
+        try {
         val (daoLogin, repoLogin) = createEnvironment(backgroundScope, "s6_02_login_email.preferences_pb")
         daoLogin.upsertUserProfile(
             UserProfileEntity(
@@ -158,7 +166,7 @@ class Sprint6BlackBoxTestSuite {
                 weightKg = 78.0
             )
         )
-        val loginVm = AuthOnboardingViewModel(repository = repoLogin, authBridge = offlineAuthBridge())
+        val loginVm = vmScope.register { AuthOnboardingViewModel(repository = repoLogin, authBridge = offlineAuthBridge()) }
         loginVm.onOpeningAnimationFinished()
         loginVm.onBeginFromWelcome()
         loginVm.setAuthEntryMode(AuthEntryMode.LOG_IN)
@@ -179,7 +187,7 @@ class Sprint6BlackBoxTestSuite {
                 weightKg = 74.0
             )
         )
-        val googleLoginVm = AuthOnboardingViewModel(repository = repoGoogleLogin, authBridge = offlineAuthBridge())
+        val googleLoginVm = vmScope.register { AuthOnboardingViewModel(repository = repoGoogleLogin, authBridge = offlineAuthBridge()) }
         googleLoginVm.onOpeningAnimationFinished()
         googleLoginVm.onBeginFromWelcome()
         googleLoginVm.setAuthEntryMode(AuthEntryMode.LOG_IN)
@@ -189,8 +197,9 @@ class Sprint6BlackBoxTestSuite {
         assertFalse(TutorialController().resolveUiState(googleLoginVm.uiState.value.authSession).isActive)
 
         val (_, repoFreshGoogleLogin) = createEnvironment(backgroundScope, "s6_02_login_google_fresh.preferences_pb")
-        val freshGoogleLoginVm =
+        val freshGoogleLoginVm = vmScope.register {
             AuthOnboardingViewModel(repository = repoFreshGoogleLogin, authBridge = offlineAuthBridge())
+        }
         freshGoogleLoginVm.onOpeningAnimationFinished()
         freshGoogleLoginVm.onBeginFromWelcome()
         freshGoogleLoginVm.setAuthEntryMode(AuthEntryMode.LOG_IN)
@@ -211,7 +220,7 @@ class Sprint6BlackBoxTestSuite {
         assertFalse(TutorialController().resolveUiState(repoRegistered.authSession.first()).isActive)
 
         val (_, repoOffline) = createEnvironment(backgroundScope, "s6_02_offline.preferences_pb")
-        val offlineVm = AuthOnboardingViewModel(repository = repoOffline, authBridge = offlineAuthBridge())
+        val offlineVm = vmScope.register { AuthOnboardingViewModel(repository = repoOffline, authBridge = offlineAuthBridge()) }
         offlineVm.onOpeningAnimationFinished()
         offlineVm.onBeginFromWelcome()
         offlineVm.onContinueOffline()
@@ -232,6 +241,9 @@ class Sprint6BlackBoxTestSuite {
         val exported = GymBackupManager.exportToJson(backupDao)
         assertTrue(backupRepo.importBackupJson(exported))
         assertFalse(backupRepo.authSession.first().shouldShowTutorial)
+        } finally {
+            vmScope.clear()
+        }
     }
 
     @Test
@@ -305,13 +317,14 @@ class Sprint6BlackBoxTestSuite {
 
     @Test
     fun tc_s6_04_five_step_sequence_auto_tab_switch_and_read_only_isolation() = runTest(testDispatcher) {
+        try {
         val (_, repository) = createEnvironment(backgroundScope, "s6_04_sequence.preferences_pb")
         repository.signInWithEmail("stepper@mfit.app", AuthEntryMode.SIGN_IN)
         repository.completeOnboardingProfile("Stepper", 946684800000L, 74.0, 178.0)
 
-        val planVm = WorkoutPlanViewModel(repository)
+        val planVm = vmScope.register { WorkoutPlanViewModel(repository) }
         val timerController = RestTimerController()
-        val workoutVm = WorkoutViewModel(repository = repository, timerController = timerController)
+        val workoutVm = vmScope.register { WorkoutViewModel(repository = repository, timerController = timerController) }
 
         val controller = TutorialController()
         val session = repository.authSession.first()
@@ -373,6 +386,9 @@ class Sprint6BlackBoxTestSuite {
         assertFalse(workoutVm.uiState.value.isWorkoutActive)
         assertTrue(workoutVm.uiState.value.activeSessionSets.isEmpty())
         assertFalse(timerController.state.value.isRunning)
+        } finally {
+            vmScope.clear()
+        }
     }
 
     @Test
@@ -559,12 +575,13 @@ class Sprint6BlackBoxTestSuite {
 
     @Test
     fun tc_s6_06_skip_button_from_step_2_and_step_3_closes_and_navigates_home() = runTest(testDispatcher) {
+        try {
         listOf(1, 2).forEach { stepsToAdvance ->
             val (_, repository) = createEnvironment(backgroundScope, "s6_06_skip_${stepsToAdvance}.preferences_pb")
             repository.signInWithEmail("skipper@mfit.app", AuthEntryMode.SIGN_IN)
             repository.completeOnboardingProfile("Skipper", 946684800000L, 71.0, 174.0)
 
-            val authVm = AuthOnboardingViewModel(repository = repository, authBridge = offlineAuthBridge())
+            val authVm = vmScope.register { AuthOnboardingViewModel(repository = repository, authBridge = offlineAuthBridge()) }
             val controller = TutorialController()
             var activeTab = controller.resolveUiState(authVm.uiState.value.authSession).currentStep.tab
 
@@ -596,15 +613,19 @@ class Sprint6BlackBoxTestSuite {
             assertFalse(authVm.uiState.value.authSession.shouldShowTutorial)
             assertTrue(authVm.uiState.value.authSession.hasCompletedTutorial)
         }
+        } finally {
+            vmScope.clear()
+        }
     }
 
     @Test
     fun tc_s6_07_last_step_hides_skip_and_next_shows_only_done_and_navigates_home() = runTest(testDispatcher) {
+        try {
         val (_, repository) = createEnvironment(backgroundScope, "s6_07_done.preferences_pb")
         repository.signInWithEmail("finisher@mfit.app", AuthEntryMode.SIGN_IN)
         repository.completeOnboardingProfile("Finisher", 946684800000L, 76.0, 181.0)
 
-        val authVm = AuthOnboardingViewModel(repository = repository, authBridge = offlineAuthBridge())
+        val authVm = vmScope.register { AuthOnboardingViewModel(repository = repository, authBridge = offlineAuthBridge()) }
         val controller = TutorialController()
         var activeTab = controller.resolveUiState(authVm.uiState.value.authSession).currentStep.tab
 
@@ -633,5 +654,8 @@ class Sprint6BlackBoxTestSuite {
         assertFalse(controller.resolveUiState(authVm.uiState.value.authSession).isActive)
         assertFalse(authVm.uiState.value.authSession.shouldShowTutorial)
         assertTrue(authVm.uiState.value.authSession.hasCompletedTutorial)
+        } finally {
+            vmScope.clear()
+        }
     }
 }

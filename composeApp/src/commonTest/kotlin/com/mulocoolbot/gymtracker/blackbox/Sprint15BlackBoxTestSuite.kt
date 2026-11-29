@@ -144,7 +144,9 @@ class Sprint15BlackBoxTestSuite {
                 weightKgInput = "74",
                 heightCmInput = "176"
             )
-            val mainHomeState = authVm.uiState.first { it.destination == AppStartDestination.MAIN_HOME }
+            val mainHomeState = authVm.uiState.first {
+                it.destination == AppStartDestination.MAIN_HOME && it.userProfile != null
+            }
             assertNotNull(mainHomeState.userProfile)
             assertTrue(mainHomeState.authSession.isProfileCompleted)
             assertTrue(mainHomeState.authSession.shouldShowTutorial)
@@ -239,7 +241,9 @@ class Sprint15BlackBoxTestSuite {
             )["s15_02_relaunch", AuthOnboardingViewModel::class]
 
             relaunchAuthVm.onOpeningAnimationFinished()
-            val relaunchedState = relaunchAuthVm.uiState.first { !it.isLoading && !it.isOpeningPlaying }
+            val relaunchedState = relaunchAuthVm.uiState.first {
+                !it.isLoading && !it.isOpeningPlaying && it.userProfile != null
+            }
             assertEquals(AppStartDestination.MAIN_HOME, relaunchedState.destination)
             assertEquals("Sinta", relaunchedState.userProfile?.name)
         } finally {
@@ -388,7 +392,9 @@ class Sprint15BlackBoxTestSuite {
                 weightKgInput = "70",
                 heightCmInput = "175"
             )
-            val homeState = authVm.uiState.first { it.destination == AppStartDestination.MAIN_HOME }
+            val homeState = authVm.uiState.first {
+                it.destination == AppStartDestination.MAIN_HOME && it.userProfile != null
+            }
             assertEquals("iOS Offline User", homeState.userProfile?.name)
 
             var stopTimerCalled = false

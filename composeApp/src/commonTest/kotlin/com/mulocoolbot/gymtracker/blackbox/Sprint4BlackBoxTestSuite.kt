@@ -8,6 +8,7 @@ import com.mulocoolbot.gymtracker.data.backup.GymBackupManager
 import com.mulocoolbot.gymtracker.data.local.TestInMemoryGymDao
 import com.mulocoolbot.gymtracker.data.local.WorkoutSetEntity
 import com.mulocoolbot.gymtracker.data.repository.GymRepository
+import com.mulocoolbot.gymtracker.platform.TestViewModelScope
 import com.mulocoolbot.gymtracker.platform.createTestPreferencesPath
 import com.mulocoolbot.gymtracker.timer.RestTimerController
 import com.mulocoolbot.gymtracker.ui.auth.AppStartDestination
@@ -57,6 +58,7 @@ import okio.Path.Companion.toPath
 class Sprint4BlackBoxTestSuite {
 
     private val testDispatcher = UnconfinedTestDispatcher()
+    private val vmScope = TestViewModelScope()
 
     @BeforeTest
     fun setUp() {
@@ -65,6 +67,7 @@ class Sprint4BlackBoxTestSuite {
 
     @AfterTest
     fun tearDown() {
+        vmScope.clear()
         Dispatchers.resetMain()
     }
 
@@ -108,38 +111,45 @@ class Sprint4BlackBoxTestSuite {
         assertEquals(0f, MFitOpeningIntroTimeline.computeCrackAlpha(2850L), 0.001f)
         assertEquals(1f, MFitOpeningIntroTimeline.computeTextRevealProgress(2850L), 0.001f)
 
-        val (_, freshRepo) = createEnvironment(backgroundScope, "s4_01_fresh.preferences_pb")
-        val freshVm = AuthOnboardingViewModel(freshRepo)
-        assertTrue(freshVm.uiState.value.isOpeningPlaying)
-        freshVm.onOpeningAnimationFinished()
-        assertFalse(freshVm.uiState.value.isOpeningPlaying)
-        assertEquals(AppStartDestination.WELCOME, freshVm.uiState.value.destination)
+        try {
+            val (_, freshRepo) = createEnvironment(backgroundScope, "s4_01_fresh.preferences_pb")
+            val freshVm = vmScope.register { AuthOnboardingViewModel(freshRepo) }
+            assertTrue(freshVm.uiState.value.isOpeningPlaying)
+            freshVm.onOpeningAnimationFinished()
+            assertFalse(freshVm.uiState.value.isOpeningPlaying)
+            assertEquals(AppStartDestination.WELCOME, freshVm.uiState.value.destination)
 
-        val (_, authRepo) = createEnvironment(backgroundScope, "s4_01_auth.preferences_pb")
-        authRepo.signInWithEmail("alex@mfit.app", AuthEntryMode.SIGN_IN)
-        authRepo.completeOnboardingProfile("Alex", 946684800000L, 74.0, 178.0)
-        val authVm = AuthOnboardingViewModel(authRepo)
-        assertTrue(authVm.uiState.value.isOpeningPlaying)
-        authVm.onOpeningAnimationFinished()
-        assertFalse(authVm.uiState.value.isOpeningPlaying)
-        assertEquals(AppStartDestination.MAIN_HOME, authVm.uiState.value.destination)
+            val (_, authRepo) = createEnvironment(backgroundScope, "s4_01_auth.preferences_pb")
+            authRepo.signInWithEmail("alex@mfit.app", AuthEntryMode.SIGN_IN)
+            authRepo.completeOnboardingProfile("Alex", 946684800000L, 74.0, 178.0)
+            val authVm = vmScope.register { AuthOnboardingViewModel(authRepo) }
+            assertTrue(authVm.uiState.value.isOpeningPlaying)
+            authVm.onOpeningAnimationFinished()
+            assertFalse(authVm.uiState.value.isOpeningPlaying)
+            assertEquals(AppStartDestination.MAIN_HOME, authVm.uiState.value.destination)
+        } finally {
+            vmScope.clear()
+        }
     }
 
     @Test
     fun tc_s4_02_plan_and_workout_flow_with_numeric_inputs() = runTest(testDispatcher) {
+        try {
         val (_, repository) = createEnvironment(backgroundScope, "s4_02_flow.preferences_pb")
         repository.signInWithEmail("alex@mfit.app", AuthEntryMode.SIGN_IN)
         repository.completeOnboardingProfile("Alex", 946684800000L, 75.0, 180.0)
 
         val mondayDate = LocalDate(2026, 11, 2)
-        val planVm = WorkoutPlanViewModel(repository)
-        val homeVm = HomeViewModel(repository = repository, currentDate = mondayDate)
+        val planVm = vmScope.register { WorkoutPlanViewModel(repository) }
+        val homeVm = vmScope.register { HomeViewModel(repository = repository, currentDate = mondayDate) }
         val timerController = RestTimerController()
-        val workoutVm = WorkoutViewModel(
-            repository = repository,
-            timerController = timerController,
-            todayEpochDay = mondayDate.toEpochDays().toLong()
-        )
+        val workoutVm = vmScope.register {
+            WorkoutViewModel(
+                repository = repository,
+                timerController = timerController,
+                todayEpochDay = mondayDate.toEpochDays().toLong()
+            )
+        }
 
         assertEquals(WorkoutPlanSubPage.EMPTY, planVm.uiState.value.subPage)
         planVm.startCreateOrEditPlan()
@@ -198,10 +208,14 @@ class Sprint4BlackBoxTestSuite {
         assertEquals(3, workoutVm.uiState.value.todayCompletedSets.size)
         assertTrue(homeVm.uiState.value.todayCalories > 0)
         assertEquals(1, homeVm.uiState.value.currentStreak)
+        } finally {
+            vmScope.clear()
+        }
     }
 
     @Test
     fun tc_s4_03_muscle_heatmap_and_e1rm_chart_iphone_proportions() = runTest(testDispatcher) {
+        try {
         assertEquals(0xFF0B0C0EUL, AppBackground.value shr 32)
         assertEquals(0xFF13151BUL, CardSurface.value shr 32)
         assertEquals(0xFF222530UL, CardBorder.value shr 32)
@@ -232,7 +246,7 @@ class Sprint4BlackBoxTestSuite {
             muscleGroupsByExercise = mapOf("Bench Press" to "CHEST")
         )
 
-        val statsVm = StatsViewModel(repository)
+        val statsVm = vmScope.register { StatsViewModel(repository) }
         val statsState = statsVm.uiState.value
         assertTrue(statsState.hasStatisticsData)
         assertEquals("Bench Press", statsState.selectedExerciseName)
@@ -296,6 +310,9 @@ class Sprint4BlackBoxTestSuite {
             minSpacingPx = 44f
         )
         assertEquals(setOf(0, 1, 2, 3), visibleFourPoints)
+        } finally {
+            vmScope.clear()
+        }
     }
 
     @Test
@@ -333,24 +350,28 @@ class Sprint4BlackBoxTestSuite {
         assertEquals(116.7, WorkoutCalculator.calculateE1RM(100.0, 5), 0.001)
         assertEquals(189, WorkoutCalculator.calculateCalories(72.0, 0L, 30 * 60_000L))
 
-        val (dao, repo) = createEnvironment(backgroundScope, "s4_05_reg.preferences_pb")
-        val authVm = AuthOnboardingViewModel(repo)
-        authVm.onOpeningAnimationFinished()
-        authVm.onBeginFromWelcome()
-        authVm.onCreateAccount("v2@mfit.app", "secret123")
-        authVm.onSubmitProfile("Jordan", 915148800000L, "72.0", "175")
-        assertEquals(AppStartDestination.MAIN_HOME, authVm.uiState.value.destination)
+        try {
+            val (dao, repo) = createEnvironment(backgroundScope, "s4_05_reg.preferences_pb")
+            val authVm = vmScope.register { AuthOnboardingViewModel(repo) }
+            authVm.onOpeningAnimationFinished()
+            authVm.onBeginFromWelcome()
+            authVm.onCreateAccount("v2@mfit.app", "secret123")
+            authVm.onSubmitProfile("Jordan", 915148800000L, "72.0", "175")
+            assertEquals(AppStartDestination.MAIN_HOME, authVm.uiState.value.destination)
 
-        val originalUid = repo.authSession.first().uid
-        authVm.onToggleGoogleLink("jordan@gmail.com")
-        assertTrue(repo.authSession.first().isGoogleLinked)
-        assertEquals(originalUid, repo.authSession.first().uid)
+            val originalUid = repo.authSession.first().uid
+            authVm.onToggleGoogleLink("jordan@gmail.com")
+            assertTrue(repo.authSession.first().isGoogleLinked)
+            assertEquals(originalUid, repo.authSession.first().uid)
 
-        val backupJson = authVm.exportBackupJson()
-        assertTrue(backupJson.contains("\"schemaVersion\": 1"))
-        val (dstDao, dstRepo) = createEnvironment(backgroundScope, "s4_05_dst.preferences_pb")
-        assertTrue(dstRepo.importBackupJson(backupJson))
-        assertEquals(dao.getUserProfile(), dstDao.getUserProfile())
-        assertNotEquals("", dstDao.getUserProfile()?.uid.orEmpty())
+            val backupJson = authVm.exportBackupJson()
+            assertTrue(backupJson.contains("\"schemaVersion\": 1"))
+            val (dstDao, dstRepo) = createEnvironment(backgroundScope, "s4_05_dst.preferences_pb")
+            assertTrue(dstRepo.importBackupJson(backupJson))
+            assertEquals(dao.getUserProfile(), dstDao.getUserProfile())
+            assertNotEquals("", dstDao.getUserProfile()?.uid.orEmpty())
+        } finally {
+            vmScope.clear()
+        }
     }
 }

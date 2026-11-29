@@ -11,6 +11,7 @@ import com.mulocoolbot.gymtracker.data.local.WorkoutSessionEntity
 import com.mulocoolbot.gymtracker.data.local.WorkoutSetEntity
 import com.mulocoolbot.gymtracker.data.repository.GymRepository
 import com.mulocoolbot.gymtracker.platform.AuthBridge
+import com.mulocoolbot.gymtracker.platform.TestViewModelScope
 import com.mulocoolbot.gymtracker.platform.createTestPreferencesPath
 import com.mulocoolbot.gymtracker.timer.BackgroundTimerCoordinator
 import com.mulocoolbot.gymtracker.timer.LocalTimerNotificationScheduler
@@ -51,6 +52,7 @@ import okio.Path.Companion.toPath
 class Sprint5BlackBoxTestSuite {
 
     private val testDispatcher = UnconfinedTestDispatcher()
+    private val vmScope = TestViewModelScope()
 
     @BeforeTest
     fun setUp() {
@@ -59,6 +61,7 @@ class Sprint5BlackBoxTestSuite {
 
     @AfterTest
     fun tearDown() {
+        vmScope.clear()
         Dispatchers.resetMain()
     }
 
@@ -82,11 +85,14 @@ class Sprint5BlackBoxTestSuite {
     fun tc_s5_01_timer_foreground_and_timestamp_accuracy() = runTest(testDispatcher) {
         val (_, repository) = createEnvironment(backgroundScope, "s5_01_fg_timer.preferences_pb")
         val timerController = RestTimerController()
-        val workoutVm = WorkoutViewModel(
-            repository = repository,
-            timerController = timerController,
-            todayEpochDay = 20770L
-        )
+        val workoutVm = vmScope.register {
+            WorkoutViewModel(
+                repository = repository,
+                timerController = timerController,
+                todayEpochDay = 20770L
+            )
+        }
+        try {
 
         assertEquals(60_000L, WorkoutCalculator.getRestDurationMillis(WorkoutUiState.SET_TYPE_WARMUP))
         assertEquals(120_000L, WorkoutCalculator.getRestDurationMillis(WorkoutUiState.SET_TYPE_NORMAL))
@@ -146,6 +152,10 @@ class Sprint5BlackBoxTestSuite {
         assertEquals(0, timerController.state.value.remainingSeconds)
         assertFalse(timerController.state.value.isRunning)
         assertTrue(timerController.state.value.alarmRinging)
+        } finally {
+            workoutVm.stopWorkout()
+            vmScope.clear()
+        }
     }
 
     @Test
@@ -447,6 +457,7 @@ class Sprint5BlackBoxTestSuite {
 
     @Test
     fun tc_s5_06_offline_first_airplane_mode_all_daily_features() = runTest(testDispatcher) {
+        try {
         val (_, repository) = createEnvironment(backgroundScope, "s5_06_airplane.preferences_pb")
         val airplaneBridge = object : AuthBridge {
             override val isGoogleSignInSupported: Boolean = false
@@ -460,7 +471,7 @@ class Sprint5BlackBoxTestSuite {
             }
         }
 
-        val authVm = AuthOnboardingViewModel(repository = repository, authBridge = airplaneBridge)
+        val authVm = vmScope.register { AuthOnboardingViewModel(repository = repository, authBridge = airplaneBridge) }
         authVm.onOpeningAnimationFinished()
         assertEquals(AppStartDestination.WELCOME, authVm.uiState.value.destination)
         authVm.onBeginFromWelcome()
@@ -473,23 +484,25 @@ class Sprint5BlackBoxTestSuite {
         assertEquals(AppStartDestination.MAIN_HOME, authVm.uiState.value.destination)
 
         val monday = LocalDate(2026, 11, 2)
-        val planVm = WorkoutPlanViewModel(repository)
+        val planVm = vmScope.register { WorkoutPlanViewModel(repository) }
         planVm.startCreateOrEditPlan()
         planVm.toggleDaySelection(1)
         planVm.goToInputPlanPage()
         planVm.updateDraftPlanName(1, "Push Day")
         planVm.saveWorkoutPlan()
 
-        val homeVm = HomeViewModel(repository = repository, currentDate = monday)
+        val homeVm = vmScope.register { HomeViewModel(repository = repository, currentDate = monday) }
         assertEquals("Push Day", homeVm.uiState.value.selectedDayPlan.planName)
         assertFalse(homeVm.uiState.value.selectedDayPlan.isRestDay)
 
         val timerController = RestTimerController()
-        val workoutVm = WorkoutViewModel(
-            repository = repository,
-            timerController = timerController,
-            todayEpochDay = monday.toEpochDays().toLong()
-        )
+        val workoutVm = vmScope.register {
+            WorkoutViewModel(
+                repository = repository,
+                timerController = timerController,
+                todayEpochDay = monday.toEpochDays().toLong()
+            )
+        }
         workoutVm.startWorkout(currentMillis = 1_000_000L)
         workoutVm.onExerciseNameChanged("Bench Press")
         workoutVm.selectMuscleGroup("CHEST")
@@ -503,7 +516,7 @@ class Sprint5BlackBoxTestSuite {
         assertTrue(homeVm.uiState.value.todayCalories > 0)
         assertEquals(1, homeVm.uiState.value.currentStreak)
 
-        val statsVm = StatsViewModel(repository)
+        val statsVm = vmScope.register { StatsViewModel(repository) }
         assertTrue(statsVm.uiState.value.hasStatisticsData)
         assertEquals("Bench Press", statsVm.uiState.value.selectedExerciseName)
         assertEquals(1, statsVm.uiState.value.muscleVolumes["CHEST"]?.weeklySets)
@@ -517,5 +530,8 @@ class Sprint5BlackBoxTestSuite {
         assertEquals(1, restoredDao.getAllSessions().size)
         assertEquals(1, restoredDao.getAllSets().size)
         assertFalse(restoredDao.getWorkoutPlans().first { it.dayOfWeek == 1 }.isRestDay)
+        } finally {
+            vmScope.clear()
+        }
     }
 }

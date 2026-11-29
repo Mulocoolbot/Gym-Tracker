@@ -6,6 +6,7 @@ import com.mulocoolbot.gymtracker.data.local.TestInMemoryGymDao
 import com.mulocoolbot.gymtracker.data.repository.GymRepository
 import com.mulocoolbot.gymtracker.platform.LiveIslandActionDispatcher
 import com.mulocoolbot.gymtracker.platform.LiveIslandActionHandler
+import com.mulocoolbot.gymtracker.platform.TestViewModelScope
 import com.mulocoolbot.gymtracker.platform.createTestPreferencesPath
 import com.mulocoolbot.gymtracker.ui.workout.WorkoutUiState
 import com.mulocoolbot.gymtracker.ui.workout.WorkoutViewModel
@@ -28,6 +29,7 @@ import okio.Path.Companion.toPath
 class WorkoutLiveIslandStateTest {
 
     private val testDispatcher = UnconfinedTestDispatcher()
+    private val vmScope = TestViewModelScope()
 
     @BeforeTest
     fun setUp() {
@@ -38,6 +40,7 @@ class WorkoutLiveIslandStateTest {
     @AfterTest
     fun tearDown() {
         LiveIslandActionDispatcher.bind(null)
+        vmScope.clear()
         Dispatchers.resetMain()
     }
 
@@ -54,11 +57,13 @@ class WorkoutLiveIslandStateTest {
             dao = TestInMemoryGymDao(),
             sessionPreferences = SessionPreferences(dataStore)
         )
-        return WorkoutViewModel(
-            repository = repository,
-            timerController = timerController,
-            todayEpochDay = 20760L
-        )
+        return vmScope.register {
+            WorkoutViewModel(
+                repository = repository,
+                timerController = timerController,
+                todayEpochDay = 20760L
+            )
+        }
     }
 
     @Test
@@ -103,6 +108,7 @@ class WorkoutLiveIslandStateTest {
 
     @Test
     fun stopRestTimerFromIsland_stopsOnlyTimerAndSwitchesToWorkoutOngoing() = runTest(testDispatcher) {
+        try {
         val timerController = RestTimerController()
         val viewModel = createViewModel(backgroundScope, "live_island_stop_timer.preferences_pb", timerController)
         var serviceStopCalls = 0
@@ -156,10 +162,14 @@ class WorkoutLiveIslandStateTest {
         )
 
         viewModel.stopWorkout()
+        } finally {
+            vmScope.clear()
+        }
     }
 
     @Test
     fun timerNaturalExpiry_transitionsBackToWorkoutOngoing_andStopWorkoutSavesAndCloses() = runTest(testDispatcher) {
+        try {
         val timerController = RestTimerController()
         val viewModel = createViewModel(backgroundScope, "live_island_stop_workout.preferences_pb", timerController)
         var serviceStopCalls = 0
@@ -210,5 +220,8 @@ class WorkoutLiveIslandStateTest {
         LiveIslandActionDispatcher.onStopWorkoutFromIsland()
         assertEquals(1, serviceStopCalls)
         assertEquals(WorkoutLiveIslandState.Inactive, viewModel.liveIslandState.value)
+        } finally {
+            vmScope.clear()
+        }
     }
 }

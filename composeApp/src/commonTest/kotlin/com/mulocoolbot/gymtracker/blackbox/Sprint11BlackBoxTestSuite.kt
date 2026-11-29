@@ -14,6 +14,7 @@ import com.mulocoolbot.gymtracker.data.repository.GymRepository
 import com.mulocoolbot.gymtracker.platform.AuthBridge
 import com.mulocoolbot.gymtracker.platform.LiveIslandActionDispatcher
 import com.mulocoolbot.gymtracker.platform.LiveIslandActionHandler
+import com.mulocoolbot.gymtracker.platform.TestViewModelScope
 import com.mulocoolbot.gymtracker.platform.createTestPreferencesPath
 import com.mulocoolbot.gymtracker.timer.BackgroundTimerCoordinator
 import com.mulocoolbot.gymtracker.timer.LocalTimerNotificationScheduler
@@ -62,6 +63,7 @@ import okio.Path.Companion.toPath
 class Sprint11BlackBoxTestSuite {
 
     private val testDispatcher = UnconfinedTestDispatcher()
+    private val vmScope = TestViewModelScope()
 
     @BeforeTest
     fun setUp() {
@@ -74,6 +76,7 @@ class Sprint11BlackBoxTestSuite {
     fun tearDown() {
         LiveIslandActionDispatcher.bind(null)
         RestTimerController.instance.dismissOrSkip()
+        vmScope.clear()
         Dispatchers.resetMain()
     }
 
@@ -98,9 +101,10 @@ class Sprint11BlackBoxTestSuite {
 
     @Test
     fun tc_s11_01_critical_and_high_bug_reproductions_all_resolved() = runTest(testDispatcher) {
+        try {
         val (dao, repo) = createEnv(backgroundScope, "s11_01_workout.preferences_pb")
         val timer = RestTimerController()
-        val vm = WorkoutViewModel(repo, timerController = timer, todayEpochDay = 20_800L)
+        val vm = vmScope.register { WorkoutViewModel(repo, timerController = timer, todayEpochDay = 20_800L) }
 
         var stopCalls = 0
         vm.stopWorkout { stopCalls++ }
@@ -181,7 +185,7 @@ class Sprint11BlackBoxTestSuite {
         assertFalse(RestTimerController.instance.state.value.alarmRinging)
 
         val (_, authRepo) = createEnv(backgroundScope, "s11_01_auth.preferences_pb")
-        val authVm = AuthOnboardingViewModel(repository = authRepo, authBridge = testAuthBridge())
+        val authVm = vmScope.register { AuthOnboardingViewModel(repository = authRepo, authBridge = testAuthBridge()) }
         authVm.onOpeningAnimationFinished()
         authVm.onBeginFromWelcome()
         authVm.requestEmailOtp("sprint11@mfit.app", currentMillis = 10_000L)
@@ -271,12 +275,14 @@ class Sprint11BlackBoxTestSuite {
         assertEquals(tue.toEpochDays().toLong(), westward.lastWorkoutEpochDay)
 
         var todayDate = mon
-        val homeVm = HomeViewModel(rolloverRepo, currentDateProvider = { todayDate })
-        val rollWorkoutVm = WorkoutViewModel(
-            repository = rolloverRepo,
-            timerController = RestTimerController(),
-            todayEpochDayProvider = { todayDate.toEpochDays().toLong() }
-        )
+        val homeVm = vmScope.register { HomeViewModel(rolloverRepo, currentDateProvider = { todayDate }) }
+        val rollWorkoutVm = vmScope.register {
+            WorkoutViewModel(
+                repository = rolloverRepo,
+                timerController = RestTimerController(),
+                todayEpochDayProvider = { todayDate.toEpochDays().toLong() }
+            )
+        }
         assertEquals(1, homeVm.uiState.value.selectedDayOfWeek)
         assertEquals("Push", rollWorkoutVm.uiState.value.todayPlanName)
         todayDate = tue
@@ -284,13 +290,17 @@ class Sprint11BlackBoxTestSuite {
         rollWorkoutVm.refreshCurrentDayIfNeeded()
         assertEquals(2, homeVm.uiState.value.selectedDayOfWeek)
         assertEquals("Pull", rollWorkoutVm.uiState.value.todayPlanName)
+        } finally {
+            vmScope.clear()
+        }
     }
 
     @Test
     fun tc_s11_02_rapid_interaction_stress_test() = runTest(testDispatcher) {
+        try {
         val (dao, repo) = createEnv(backgroundScope, "s11_02_stress.preferences_pb")
         val timer = RestTimerController()
-        val vm = WorkoutViewModel(repo, timerController = timer, todayEpochDay = 20_810L)
+        val vm = vmScope.register { WorkoutViewModel(repo, timerController = timer, todayEpochDay = 20_810L) }
 
         var bgStartCalls = 0
         var bgAdjustCalls = 0
@@ -398,12 +408,16 @@ class Sprint11BlackBoxTestSuite {
         assertNotNull(restored)
         assertTrue(restored.isDismissedLocally)
         assertEquals(0, restored.stepIndex)
+        } finally {
+            vmScope.clear()
+        }
     }
 
     @Test
     fun tc_s11_03_extreme_inputs_corrupt_json_empty_and_single_point_stats() = runTest(testDispatcher) {
+        try {
         val (dao, repo) = createEnv(backgroundScope, "s11_03_edge.preferences_pb")
-        val vm = WorkoutViewModel(repo, timerController = RestTimerController(), todayEpochDay = 20_820L)
+        val vm = vmScope.register { WorkoutViewModel(repo, timerController = RestTimerController(), todayEpochDay = 20_820L) }
         vm.startWorkout(currentMillis = 1_000L)
 
         val badPairs = listOf(
@@ -449,7 +463,7 @@ class Sprint11BlackBoxTestSuite {
         vm.confirmFinishWorkout()
 
         val (statsDao, statsRepo) = createEnv(backgroundScope, "s11_03_stats.preferences_pb")
-        val statsVm = StatsViewModel(statsRepo)
+        val statsVm = vmScope.register { StatsViewModel(statsRepo) }
         val emptyState = statsVm.uiState.value
         assertFalse(emptyState.hasStatisticsData)
         assertTrue(emptyState.exerciseOptions.isEmpty())
@@ -527,5 +541,8 @@ class Sprint11BlackBoxTestSuite {
         assertEquals("Edge User", statsDao.getUserProfile()?.name)
         assertFalse(formatCompactNumber(Double.NaN).contains("NaN"))
         assertFalse(formatDecimal1(Double.NEGATIVE_INFINITY).contains("Infinity"))
+        } finally {
+            vmScope.clear()
+        }
     }
 }

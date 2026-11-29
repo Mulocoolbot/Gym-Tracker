@@ -228,7 +228,9 @@ class StartupAndPostIntroCrashReproductionTest {
                 weightKgInput = "74",
                 heightCmInput = "176"
             )
-            val mainHome = authVm.uiState.first { it.destination == AppStartDestination.MAIN_HOME }
+            val mainHome = authVm.uiState.first {
+                it.destination == AppStartDestination.MAIN_HOME && it.userProfile != null
+            }
             assertNotNull(mainHome.userProfile)
             assertTrue(mainHome.authSession.shouldShowTutorial)
 
@@ -252,7 +254,9 @@ class StartupAndPostIntroCrashReproductionTest {
                 }
             )["auth_reopen", AuthOnboardingViewModel::class]
             reopenVm.onOpeningAnimationFinished()
-            val reopened = reopenVm.uiState.first { !it.isLoading && !it.isOpeningPlaying }
+            val reopened = reopenVm.uiState.first {
+                !it.isLoading && !it.isOpeningPlaying && it.userProfile != null
+            }
             assertEquals(AppStartDestination.MAIN_HOME, reopened.destination)
         } finally {
             viewModelStore.clear()

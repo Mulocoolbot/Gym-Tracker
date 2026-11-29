@@ -13,6 +13,7 @@ import com.mulocoolbot.gymtracker.data.local.WorkoutPlanEntity
 import com.mulocoolbot.gymtracker.data.local.WorkoutSessionEntity
 import com.mulocoolbot.gymtracker.data.local.WorkoutSetEntity
 import com.mulocoolbot.gymtracker.data.repository.GymRepository
+import com.mulocoolbot.gymtracker.platform.TestViewModelScope
 import com.mulocoolbot.gymtracker.platform.createTestPreferencesPath
 import com.mulocoolbot.gymtracker.timer.BackgroundTimerCoordinator
 import com.mulocoolbot.gymtracker.timer.LocalTimerNotificationScheduler
@@ -56,6 +57,7 @@ import okio.Path.Companion.toPath
 class BugHunterReproductionTest {
 
     private val testDispatcher = UnconfinedTestDispatcher()
+    private val vmScope = TestViewModelScope()
 
     @BeforeTest
     fun setUp() {
@@ -65,6 +67,7 @@ class BugHunterReproductionTest {
     @AfterTest
     fun tearDown() {
         RestTimerController.instance.dismissOrSkip()
+        vmScope.clear()
         Dispatchers.resetMain()
     }
 
@@ -78,10 +81,11 @@ class BugHunterReproductionTest {
 
     @Test
     fun bug01_workoutDoubleStopAddSetWhenInactiveAndExtremeReps() = runTest {
+        try {
         val dao = TestInMemoryGymDao()
         val repo = GymRepository(dao, createPrefs(backgroundScope, "bug01"))
         val timer = RestTimerController()
-        val vm = WorkoutViewModel(repo, timerController = timer, todayEpochDay = 20_000L)
+        val vm = vmScope.register { WorkoutViewModel(repo, timerController = timer, todayEpochDay = 20_000L) }
 
         vm.updateExerciseInput("Bench Press")
         vm.updateWeightInput("80")
@@ -103,6 +107,9 @@ class BugHunterReproductionTest {
         vm.updateRepsInput(Int.MAX_VALUE.toString())
         vm.stepReps(1)
         assertEquals("10000", vm.uiState.value.repsInput)
+        } finally {
+            vmScope.clear()
+        }
     }
 
     @Test
@@ -389,9 +396,10 @@ class BugHunterReproductionTest {
 
     @Test
     fun bug11_selectBackMuscleAutomaticallySwitchesHeatmapOrientation() = runTest {
+        try {
         val dao = TestInMemoryGymDao()
         val repo = GymRepository(dao, createPrefs(backgroundScope, "bug11"))
-        val vm = StatsViewModel(repo)
+        val vm = vmScope.register { StatsViewModel(repo) }
 
         assertEquals(HeatmapOrientation.FRONT, vm.uiState.value.heatmapOrientation)
         vm.selectMuscleRegion("TRAPS")
@@ -401,14 +409,18 @@ class BugHunterReproductionTest {
             vm.uiState.value.heatmapOrientation,
             "Selecting a posterior muscle region must automatically switch heatmap orientation to BACK"
         )
+        } finally {
+            vmScope.clear()
+        }
     }
 
     @Test
     fun bug01_doubleStartWorkoutDoesNotWipeActiveSets() = runTest {
+        try {
         val dao = TestInMemoryGymDao()
         val repo = GymRepository(dao, createPrefs(backgroundScope, "bug01_double_start"))
         val timer = RestTimerController()
-        val vm = WorkoutViewModel(repo, timerController = timer, todayEpochDay = 20_000L)
+        val vm = vmScope.register { WorkoutViewModel(repo, timerController = timer, todayEpochDay = 20_000L) }
 
         vm.startWorkout(currentMillis = 1_000L)
         vm.updateExerciseInput("Bench Press")
@@ -421,6 +433,9 @@ class BugHunterReproductionTest {
         assertEquals(1, vm.uiState.value.activeSessionSets.size)
         assertEquals(1_000L, vm.uiState.value.sessionStartMillis)
         vm.confirmFinishWorkout()
+        } finally {
+            vmScope.clear()
+        }
     }
 
     @Test
@@ -477,12 +492,15 @@ class BugHunterReproductionTest {
         )
 
         var currentDate = day1
-        val homeVm = HomeViewModel(repo, currentDateProvider = { currentDate })
-        val workoutVm = WorkoutViewModel(
-            repository = repo,
-            timerController = RestTimerController(),
-            todayEpochDayProvider = { currentDate.toEpochDays().toLong() }
-        )
+        try {
+        val homeVm = vmScope.register { HomeViewModel(repo, currentDateProvider = { currentDate }) }
+        val workoutVm = vmScope.register {
+            WorkoutViewModel(
+                repository = repo,
+                timerController = RestTimerController(),
+                todayEpochDayProvider = { currentDate.toEpochDays().toLong() }
+            )
+        }
 
         assertEquals(1, homeVm.uiState.value.selectedDayOfWeek)
         assertEquals("Push Day", workoutVm.uiState.value.todayPlanName)
@@ -510,6 +528,9 @@ class BugHunterReproductionTest {
         workoutVm.confirmFinishWorkout()
         assertEquals(2, dao.getUserProfile()?.currentStreak)
         assertEquals(day2.toEpochDays().toLong(), dao.getUserProfile()?.lastWorkoutEpochDay)
+        } finally {
+            vmScope.clear()
+        }
     }
 
     @Test

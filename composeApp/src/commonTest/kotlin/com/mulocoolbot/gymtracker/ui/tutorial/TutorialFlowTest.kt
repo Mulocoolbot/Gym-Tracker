@@ -8,6 +8,7 @@ import com.mulocoolbot.gymtracker.data.local.TestInMemoryGymDao
 import com.mulocoolbot.gymtracker.data.local.UserProfileEntity
 import com.mulocoolbot.gymtracker.data.repository.GymRepository
 import com.mulocoolbot.gymtracker.platform.AuthBridge
+import com.mulocoolbot.gymtracker.platform.TestViewModelScope
 import com.mulocoolbot.gymtracker.platform.createTestPreferencesPath
 import com.mulocoolbot.gymtracker.ui.auth.AuthOnboardingViewModel
 import com.mulocoolbot.gymtracker.ui.home.HomeViewModel
@@ -40,6 +41,7 @@ import okio.Path.Companion.toPath
 class TutorialFlowTest {
 
     private val testDispatcher = UnconfinedTestDispatcher()
+    private val vmScope = TestViewModelScope()
 
     @BeforeTest
     fun setUp() {
@@ -48,6 +50,7 @@ class TutorialFlowTest {
 
     @AfterTest
     fun tearDown() {
+        vmScope.clear()
         Dispatchers.resetMain()
     }
 
@@ -69,6 +72,7 @@ class TutorialFlowTest {
 
     @Test
     fun newSignInUser_activatesTutorial_andPersistsCompletionAcrossReopen() = runTest(testDispatcher) {
+        try {
         val prefsPath = createTestPreferencesPath("tutorial_new_user.preferences_pb")
         val dataStore1 = PreferenceDataStoreFactory.createWithPath(
             scope = backgroundScope,
@@ -76,15 +80,17 @@ class TutorialFlowTest {
         )
         val dao = TestInMemoryGymDao()
         val repo1 = GymRepository(dao = dao, sessionPreferences = SessionPreferences(dataStore1))
-        val vm = AuthOnboardingViewModel(
-            repository = repo1,
-            authBridge = object : AuthBridge {
-                override val isGoogleSignInSupported: Boolean = true
-                override val isCloudAuthConfigured: Boolean = true
-                override fun syncEmailCredentials(email: String, password: String, isRegister: Boolean) = Unit
-                override suspend fun deliverOtp(email: String, otpCode: String) = Unit
-            }
-        )
+        val vm = vmScope.register {
+            AuthOnboardingViewModel(
+                repository = repo1,
+                authBridge = object : AuthBridge {
+                    override val isGoogleSignInSupported: Boolean = true
+                    override val isCloudAuthConfigured: Boolean = true
+                    override fun syncEmailCredentials(email: String, password: String, isRegister: Boolean) = Unit
+                    override suspend fun deliverOtp(email: String, otpCode: String) = Unit
+                }
+            )
+        }
 
         vm.setAuthEntryMode(AuthEntryMode.SIGN_IN)
         vm.onEmailSignIn("newuser@mfit.app")
@@ -107,6 +113,9 @@ class TutorialFlowTest {
         val afterResignIn = repo1.authSession.first()
         assertFalse(afterResignIn.shouldShowTutorial)
         assertTrue(afterResignIn.hasCompletedTutorial)
+        } finally {
+            vmScope.clear()
+        }
     }
 
     @Test
@@ -219,6 +228,7 @@ class TutorialFlowTest {
 
     @Test
     fun tutorialPreviewData_providesEphemeralStepPreviews_andClearsImmediatelyOnSkipOrDone() = runTest(testDispatcher) {
+        try {
         listOf(5, 9, 10).forEach { exitAtStep ->
             val (_, repository) = createEnvironment(
                 backgroundScope,
@@ -227,11 +237,11 @@ class TutorialFlowTest {
             repository.signInWithEmail("preview_${exitAtStep}@mfit.app", AuthEntryMode.SIGN_IN)
             repository.completeOnboardingProfile("Preview User", 946684800000L, 70.0, 175.0)
 
-            val homeVm = HomeViewModel(repository)
-            val planVm = WorkoutPlanViewModel(repository)
+            val homeVm = vmScope.register { HomeViewModel(repository) }
+            val planVm = vmScope.register { WorkoutPlanViewModel(repository) }
             val timerController = RestTimerController()
-            val workoutVm = WorkoutViewModel(repository = repository, timerController = timerController)
-            val statsVm = StatsViewModel(repository)
+            val workoutVm = vmScope.register { WorkoutViewModel(repository = repository, timerController = timerController) }
+            val statsVm = vmScope.register { StatsViewModel(repository) }
             val controller = TutorialController()
             val session = repository.authSession.first()
 
@@ -335,6 +345,9 @@ class TutorialFlowTest {
             assertTrue(repository.observeAllSets().first().isEmpty())
             assertTrue(repository.exerciseHistory.first().isEmpty())
             assertFalse(timerController.state.value.isRunning)
+        }
+        } finally {
+            vmScope.clear()
         }
     }
 

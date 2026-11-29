@@ -7,6 +7,7 @@ import com.mulocoolbot.gymtracker.data.auth.SessionPreferences
 import com.mulocoolbot.gymtracker.data.local.TestInMemoryGymDao
 import com.mulocoolbot.gymtracker.data.repository.GymRepository
 import com.mulocoolbot.gymtracker.platform.AuthBridge
+import com.mulocoolbot.gymtracker.platform.TestViewModelScope
 import com.mulocoolbot.gymtracker.platform.createTestPreferencesPath
 import com.mulocoolbot.gymtracker.timer.BackgroundTimerCoordinator
 import com.mulocoolbot.gymtracker.timer.LocalTimerNotificationScheduler
@@ -51,6 +52,7 @@ import okio.Path.Companion.toPath
 class Sprint10BlackBoxTestSuite {
 
     private val testDispatcher = UnconfinedTestDispatcher()
+    private val vmScope = TestViewModelScope()
 
     @BeforeTest
     fun setUp() {
@@ -59,6 +61,7 @@ class Sprint10BlackBoxTestSuite {
 
     @AfterTest
     fun tearDown() {
+        vmScope.clear()
         Dispatchers.resetMain()
     }
 
@@ -87,8 +90,9 @@ class Sprint10BlackBoxTestSuite {
 
     @Test
     fun tc_s10_01_ten_step_sequence_and_indicators() = runTest(testDispatcher) {
+        try {
         val (_, repository) = createEnvironment(backgroundScope, "s10_01_sequence.preferences_pb")
-        val authVm = AuthOnboardingViewModel(repository = repository, authBridge = offlineAuthBridge())
+        val authVm = vmScope.register { AuthOnboardingViewModel(repository = repository, authBridge = offlineAuthBridge()) }
         authVm.onOpeningAnimationFinished()
         authVm.onBeginFromWelcome()
         authVm.requestEmailOtp("s10.sequence@mfit.app", currentMillis = 10_000L)
@@ -175,19 +179,23 @@ class Sprint10BlackBoxTestSuite {
         assertEquals(listOf(true, true, true, true, true, true, true, true, true, false), skipVisibility)
         assertEquals(listOf(true, true, true, true, true, true, true, true, true, false), nextVisibility)
         assertEquals(listOf(false, false, false, false, false, false, false, false, false, true), doneVisibility)
+        } finally {
+            vmScope.clear()
+        }
     }
 
     @Test
     fun tc_s10_02_ephemeral_dummy_preview_data_across_all_steps() = runTest(testDispatcher) {
+        try {
         val (_, repository) = createEnvironment(backgroundScope, "s10_02_preview.preferences_pb")
         repository.signInWithEmail("s10.preview@mfit.app", AuthEntryMode.SIGN_IN)
         repository.completeOnboardingProfile("Preview Athlete", 946684800000L, 74.0, 178.0)
 
-        val homeVm = HomeViewModel(repository)
-        val planVm = WorkoutPlanViewModel(repository)
+        val homeVm = vmScope.register { HomeViewModel(repository) }
+        val planVm = vmScope.register { WorkoutPlanViewModel(repository) }
         val timerController = RestTimerController()
-        val workoutVm = WorkoutViewModel(repository = repository, timerController = timerController)
-        val statsVm = StatsViewModel(repository)
+        val workoutVm = vmScope.register { WorkoutViewModel(repository = repository, timerController = timerController) }
+        val statsVm = vmScope.register { StatsViewModel(repository) }
         val controller = TutorialController()
         val session = repository.authSession.first()
 
@@ -252,23 +260,27 @@ class Sprint10BlackBoxTestSuite {
         assertEquals(HeatmapOrientation.FRONT, step10Stats.heatmapOrientation)
         assertEquals("CHEST", step10Stats.selectedMuscleId)
         assertTrue((step10Stats.muscleVolumes["CHEST"]?.weeklySets ?: 0) >= 8)
+        } finally {
+            vmScope.clear()
+        }
     }
 
     @Test
     fun tc_s10_03_zero_pollution_after_skip_from_mid_tutorial() = runTest(testDispatcher) {
+        try {
         listOf(4, 7).forEach { nextClicks ->
             val (dao, repository) = createEnvironment(backgroundScope, "s10_03_skip_${nextClicks}.preferences_pb")
-            val authVm = AuthOnboardingViewModel(repository = repository, authBridge = offlineAuthBridge())
+            val authVm = vmScope.register { AuthOnboardingViewModel(repository = repository, authBridge = offlineAuthBridge()) }
             authVm.onOpeningAnimationFinished()
             authVm.onBeginFromWelcome()
             authVm.requestEmailOtp("s10.skip.${nextClicks}@mfit.app", currentMillis = 10_000L)
             authVm.verifyEmailOtp(authVm.lastGeneratedOtpCode!!, currentMillis = 12_000L)
             authVm.onSubmitProfile("Skip User", 946684800000L, "70.0", "175")
 
-            val homeVm = HomeViewModel(repository)
-            val planVm = WorkoutPlanViewModel(repository)
-            val workoutVm = WorkoutViewModel(repository = repository, timerController = RestTimerController())
-            val statsVm = StatsViewModel(repository)
+            val homeVm = vmScope.register { HomeViewModel(repository) }
+            val planVm = vmScope.register { WorkoutPlanViewModel(repository) }
+            val workoutVm = vmScope.register { WorkoutViewModel(repository = repository, timerController = RestTimerController()) }
+            val statsVm = vmScope.register { StatsViewModel(repository) }
             val controller = TutorialController()
 
             var activeTab = controller.resolveUiState(authVm.uiState.value.authSession).currentStep.tab
@@ -309,22 +321,26 @@ class Sprint10BlackBoxTestSuite {
             assertTrue(dao.getExerciseHistory().isEmpty())
             assertEquals(0, dao.getUserProfile()?.currentStreak)
         }
+        } finally {
+            vmScope.clear()
+        }
     }
 
     @Test
     fun tc_s10_04_zero_pollution_after_done_on_final_step() = runTest(testDispatcher) {
+        try {
         val (dao, repository) = createEnvironment(backgroundScope, "s10_04_done.preferences_pb")
-        val authVm = AuthOnboardingViewModel(repository = repository, authBridge = offlineAuthBridge())
+        val authVm = vmScope.register { AuthOnboardingViewModel(repository = repository, authBridge = offlineAuthBridge()) }
         authVm.onOpeningAnimationFinished()
         authVm.onBeginFromWelcome()
         authVm.requestEmailOtp("s10.done@mfit.app", currentMillis = 10_000L)
         authVm.verifyEmailOtp(authVm.lastGeneratedOtpCode!!, currentMillis = 12_000L)
         authVm.onSubmitProfile("Done User", 946684800000L, "75.0", "180")
 
-        val homeVm = HomeViewModel(repository)
-        val planVm = WorkoutPlanViewModel(repository)
-        val workoutVm = WorkoutViewModel(repository = repository, timerController = RestTimerController())
-        val statsVm = StatsViewModel(repository)
+        val homeVm = vmScope.register { HomeViewModel(repository) }
+        val planVm = vmScope.register { WorkoutPlanViewModel(repository) }
+        val workoutVm = vmScope.register { WorkoutViewModel(repository = repository, timerController = RestTimerController()) }
+        val statsVm = vmScope.register { StatsViewModel(repository) }
         val controller = TutorialController()
 
         var activeTab = BottomNavTab.HOME
@@ -369,10 +385,14 @@ class Sprint10BlackBoxTestSuite {
         assertTrue(dao.getAllSets().isEmpty())
         assertTrue(dao.getExerciseHistory().isEmpty())
         assertEquals(0, dao.getUserProfile()?.currentStreak)
+        } finally {
+            vmScope.clear()
+        }
     }
 
     @Test
     fun tc_s10_05_isolation_from_rest_timer_service_notifications_and_dynamic_island() = runTest(testDispatcher) {
+        try {
         val (_, repository) = createEnvironment(backgroundScope, "s10_05_isolation.preferences_pb")
         repository.signInWithEmail("s10.isolation@mfit.app", AuthEntryMode.SIGN_IN)
         repository.completeOnboardingProfile("Isolation User", 946684800000L, 73.0, 177.0)
@@ -398,7 +418,7 @@ class Sprint10BlackBoxTestSuite {
             },
             clockMillis = { 10_000_000L }
         )
-        val workoutVm = WorkoutViewModel(repository = repository, timerController = timerController)
+        val workoutVm = vmScope.register { WorkoutViewModel(repository = repository, timerController = timerController) }
         val controller = TutorialController()
         val session = repository.authSession.first()
 
@@ -427,6 +447,9 @@ class Sprint10BlackBoxTestSuite {
                 restTimerState = workoutVm.uiState.value.restTimerState
             )
         )
+        } finally {
+            vmScope.clear()
+        }
     }
 
     @Test

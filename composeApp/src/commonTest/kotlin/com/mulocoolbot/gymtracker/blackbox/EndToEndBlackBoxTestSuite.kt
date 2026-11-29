@@ -8,6 +8,7 @@ import com.mulocoolbot.gymtracker.data.local.TestInMemoryGymDao
 import com.mulocoolbot.gymtracker.data.local.UserProfileEntity
 import com.mulocoolbot.gymtracker.data.repository.GymRepository
 import com.mulocoolbot.gymtracker.platform.AuthBridge
+import com.mulocoolbot.gymtracker.platform.TestViewModelScope
 import com.mulocoolbot.gymtracker.platform.createTestPreferencesPath
 import com.mulocoolbot.gymtracker.timer.RestTimerController
 import com.mulocoolbot.gymtracker.ui.auth.AppStartDestination
@@ -54,6 +55,7 @@ import okio.Path.Companion.toPath
 class EndToEndBlackBoxTestSuite {
 
     private val testDispatcher = UnconfinedTestDispatcher()
+    private val vmScope = TestViewModelScope()
 
     @BeforeTest
     fun setUp() {
@@ -62,6 +64,7 @@ class EndToEndBlackBoxTestSuite {
 
     @AfterTest
     fun tearDown() {
+        vmScope.clear()
         Dispatchers.resetMain()
     }
 
@@ -90,6 +93,7 @@ class EndToEndBlackBoxTestSuite {
 
     @Test
     fun tc_e2e_01_first_launch_onboarding_and_new_user_tutorial() = runTest(testDispatcher) {
+        try {
         val prefsPath = createTestPreferencesPath("e2e_01_clean_install.preferences_pb")
         val sharedDao = TestInMemoryGymDao()
 
@@ -115,7 +119,7 @@ class EndToEndBlackBoxTestSuite {
         // Part 1: Full UI/ViewModel onboarding + 5-step tutorial + relogin flow
         val (_, repository) = createEnvironment(backgroundScope, "e2e_01_new_user.preferences_pb")
         repository.authSession.first()
-        val authVm = AuthOnboardingViewModel(repository = repository, authBridge = offlineAuthBridge())
+        val authVm = vmScope.register { AuthOnboardingViewModel(repository = repository, authBridge = offlineAuthBridge()) }
 
         assertTrue(authVm.uiState.value.isOpeningPlaying)
         authVm.onOpeningAnimationFinished()
@@ -252,7 +256,7 @@ class EndToEndBlackBoxTestSuite {
                 weightKg = 80.0
             )
         )
-        val veteranVm = AuthOnboardingViewModel(repository = veteranRepo, authBridge = offlineAuthBridge())
+        val veteranVm = vmScope.register { AuthOnboardingViewModel(repository = veteranRepo, authBridge = offlineAuthBridge()) }
         veteranVm.onOpeningAnimationFinished()
         veteranVm.onBeginFromWelcome()
         veteranVm.setAuthEntryMode(AuthEntryMode.LOG_IN)
@@ -266,24 +270,30 @@ class EndToEndBlackBoxTestSuite {
         assertEquals(AppStartDestination.MAIN_HOME, veteranMainState.destination)
         assertFalse(veteranMainState.authSession.shouldShowTutorial)
         assertFalse(TutorialController().resolveUiState(veteranMainState.authSession).isActive)
+        } finally {
+            vmScope.clear()
+        }
     }
 
     @Test
     fun tc_e2e_02_full_workout_cycle_plan_workout_sets_and_home_streak() = runTest(testDispatcher) {
+        try {
         val (_, repository) = createEnvironment(backgroundScope, "e2e_02_workout_cycle.preferences_pb")
         repository.signInWithEmail("e2e.lifter@mfit.app", AuthEntryMode.SIGN_IN)
         repository.completeOnboardingProfile("E2E Lifter", 946684800000L, 75.0, 178.0)
 
         val monday = LocalDate(2026, 11, 2)
         val epochDay = monday.toEpochDays().toLong()
-        val planVm = WorkoutPlanViewModel(repository)
-        val homeVm = HomeViewModel(repository = repository, currentDate = monday)
+        val planVm = vmScope.register { WorkoutPlanViewModel(repository) }
+        val homeVm = vmScope.register { HomeViewModel(repository = repository, currentDate = monday) }
         val timerController = RestTimerController()
-        val workoutVm = WorkoutViewModel(
-            repository = repository,
-            timerController = timerController,
-            todayEpochDay = epochDay
-        )
+        val workoutVm = vmScope.register {
+            WorkoutViewModel(
+                repository = repository,
+                timerController = timerController,
+                todayEpochDay = epochDay
+            )
+        }
 
         assertEquals(0, homeVm.uiState.value.currentStreak)
         assertEquals(WorkoutPlanSubPage.EMPTY, planVm.uiState.value.subPage)
@@ -357,20 +367,26 @@ class EndToEndBlackBoxTestSuite {
         assertTrue(workoutVm.uiState.value.exerciseSuggestions.any { it.normalizedName == "Bench Press" && it.muscleGroup == "CHEST" })
         assertEquals(1, homeVm.uiState.value.currentStreak)
         assertTrue(homeVm.uiState.value.todayCalories > 0)
+        } finally {
+            vmScope.clear()
+        }
     }
 
     @Test
     fun tc_e2e_03_analytics_epley_e1rm_and_2d_muscle_heatmap() = runTest(testDispatcher) {
+        try {
         val (_, repository) = createEnvironment(backgroundScope, "e2e_03_analytics.preferences_pb")
         repository.signInWithEmail("e2e.stats@mfit.app", AuthEntryMode.SIGN_IN)
         repository.completeOnboardingProfile("Stats Lifter", 946684800000L, 75.0, 178.0)
 
         val monday = LocalDate(2026, 11, 2)
-        val workoutVm = WorkoutViewModel(
-            repository = repository,
-            timerController = RestTimerController(),
-            todayEpochDay = monday.toEpochDays().toLong()
-        )
+        val workoutVm = vmScope.register {
+            WorkoutViewModel(
+                repository = repository,
+                timerController = RestTimerController(),
+                todayEpochDay = monday.toEpochDays().toLong()
+            )
+        }
         workoutVm.startWorkout(currentMillis = 1_700_000_000_000L)
         workoutVm.onExerciseNameChanged("Bench Press")
         workoutVm.selectMuscleGroup("CHEST")
@@ -392,7 +408,7 @@ class EndToEndBlackBoxTestSuite {
 
         workoutVm.stopWorkout(planName = "Push Day")
 
-        val statsVm = StatsViewModel(repository)
+        val statsVm = vmScope.register { StatsViewModel(repository) }
         val statsState = statsVm.uiState.value
 
         assertTrue(statsState.hasStatisticsData)
@@ -435,12 +451,16 @@ class EndToEndBlackBoxTestSuite {
         assertEquals("LATS", statsVm.uiState.value.selectedMuscleId)
         statsVm.selectMuscleRegion("TRICEPS")
         assertEquals("TRICEPS", statsVm.uiState.value.selectedMuscleId)
+        } finally {
+            vmScope.clear()
+        }
     }
 
     @Test
     fun tc_e2e_04_cross_platform_backup_export_reset_import_portability() = runTest(testDispatcher) {
+        try {
         val (dao1, repo1) = createEnvironment(backgroundScope, "e2e_04_source.preferences_pb")
-        val authVm1 = AuthOnboardingViewModel(repository = repo1, authBridge = offlineAuthBridge())
+        val authVm1 = vmScope.register { AuthOnboardingViewModel(repository = repo1, authBridge = offlineAuthBridge()) }
         authVm1.onOpeningAnimationFinished()
         authVm1.onBeginFromWelcome()
         authVm1.onCreateAccount("backup.e2e@mfit.app", "strongPass123")
@@ -449,19 +469,21 @@ class EndToEndBlackBoxTestSuite {
 
         val monday = LocalDate(2026, 11, 2)
         val epochDay = monday.toEpochDays().toLong()
-        val planVm1 = WorkoutPlanViewModel(repo1)
+        val planVm1 = vmScope.register { WorkoutPlanViewModel(repo1) }
         planVm1.startCreateOrEditPlan()
         planVm1.toggleDaySelection(1)
         planVm1.goToInputPlanPage()
         planVm1.updateDraftPlanName(1, "Push Day")
         planVm1.saveWorkoutPlan()
 
-        val homeVm1 = HomeViewModel(repository = repo1, currentDate = monday)
-        val workoutVm1 = WorkoutViewModel(
-            repository = repo1,
-            timerController = RestTimerController(),
-            todayEpochDay = epochDay
-        )
+        val homeVm1 = vmScope.register { HomeViewModel(repository = repo1, currentDate = monday) }
+        val workoutVm1 = vmScope.register {
+            WorkoutViewModel(
+                repository = repo1,
+                timerController = RestTimerController(),
+                todayEpochDay = epochDay
+            )
+        }
         workoutVm1.startWorkout(currentMillis = 1_700_000_000_000L)
         workoutVm1.onExerciseNameChanged("Bench Press")
         workoutVm1.selectMuscleGroup("CHEST")
@@ -483,7 +505,7 @@ class EndToEndBlackBoxTestSuite {
 
         workoutVm1.stopWorkout(planName = "Push Day")
 
-        val statsVm1 = StatsViewModel(repo1)
+        val statsVm1 = vmScope.register { StatsViewModel(repo1) }
         val origProfile = dao1.getUserProfile()
         assertNotNull(origProfile)
         val origCalories = homeVm1.uiState.value.todayCalories
@@ -504,14 +526,16 @@ class EndToEndBlackBoxTestSuite {
 
         // Simulate app data reset (fresh DAO + fresh DataStore)
         val (dao2, repo2) = createEnvironment(backgroundScope, "e2e_04_reset_target.preferences_pb")
-        val homeVm2 = HomeViewModel(repository = repo2, currentDate = monday)
-        val planVm2 = WorkoutPlanViewModel(repo2)
-        val workoutVm2 = WorkoutViewModel(
-            repository = repo2,
-            timerController = RestTimerController(),
-            todayEpochDay = epochDay
-        )
-        val statsVm2 = StatsViewModel(repo2)
+        val homeVm2 = vmScope.register { HomeViewModel(repository = repo2, currentDate = monday) }
+        val planVm2 = vmScope.register { WorkoutPlanViewModel(repo2) }
+        val workoutVm2 = vmScope.register {
+            WorkoutViewModel(
+                repository = repo2,
+                timerController = RestTimerController(),
+                todayEpochDay = epochDay
+            )
+        }
+        val statsVm2 = vmScope.register { StatsViewModel(repo2) }
 
         assertEquals(0, homeVm2.uiState.value.currentStreak)
         assertEquals(0, homeVm2.uiState.value.todayCalories)
@@ -550,5 +574,8 @@ class EndToEndBlackBoxTestSuite {
         assertEquals("Android User", androidImportDao.getUserProfile()?.name)
         assertEquals(4, androidImportDao.getUserProfile()?.currentStreak)
         assertEquals(72.0, androidImportDao.getAllSets().single().e1rm, 0.001)
+        } finally {
+            vmScope.clear()
+        }
     }
 }

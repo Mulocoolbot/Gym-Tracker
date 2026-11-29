@@ -6,6 +6,7 @@ import com.mulocoolbot.gymtracker.data.local.TestInMemoryGymDao
 import com.mulocoolbot.gymtracker.data.repository.GymRepository
 import com.mulocoolbot.gymtracker.platform.LiveIslandActionDispatcher
 import com.mulocoolbot.gymtracker.platform.LiveIslandActionHandler
+import com.mulocoolbot.gymtracker.platform.TestViewModelScope
 import com.mulocoolbot.gymtracker.platform.createTestPreferencesPath
 import com.mulocoolbot.gymtracker.timer.BackgroundTimerCoordinator
 import com.mulocoolbot.gymtracker.timer.LocalTimerNotificationScheduler
@@ -37,6 +38,7 @@ import okio.Path.Companion.toPath
 class Sprint9BlackBoxTestSuite {
 
     private val testDispatcher = UnconfinedTestDispatcher()
+    private val vmScope = TestViewModelScope()
 
     @BeforeTest
     fun setUp() {
@@ -47,12 +49,14 @@ class Sprint9BlackBoxTestSuite {
     @AfterTest
     fun tearDown() {
         LiveIslandActionDispatcher.bind(null)
+        vmScope.clear()
         Dispatchers.resetMain()
     }
 
     private class FakeEnvironment(
         scope: CoroutineScope,
-        prefsName: String
+        prefsName: String,
+        vmScope: TestViewModelScope
     ) {
         var fakeClockMs: Long = 10_000_000L
         var scheduledDelayMs: Long? = null
@@ -91,11 +95,13 @@ class Sprint9BlackBoxTestSuite {
             },
             clockMillis = { fakeClockMs }
         )
-        val workoutViewModel = WorkoutViewModel(
-            repository = repository,
-            timerController = timerController,
-            todayEpochDay = 20780L
-        )
+        val workoutViewModel = vmScope.register {
+            WorkoutViewModel(
+                repository = repository,
+                timerController = timerController,
+                todayEpochDay = 20780L
+            )
+        }
 
         fun bindIslandHandler(planName: String = "Push Day") {
             LiveIslandActionDispatcher.bind(
@@ -120,7 +126,8 @@ class Sprint9BlackBoxTestSuite {
 
     @Test
     fun tc_s9_01_minimize_while_rest_timer_active() = runTest(testDispatcher) {
-        val env = FakeEnvironment(backgroundScope, "s9_01.preferences_pb")
+        try {
+        val env = FakeEnvironment(backgroundScope, "s9_01.preferences_pb", vmScope)
         env.bindIslandHandler()
 
         env.workoutViewModel.startWorkout(currentMillis = env.fakeClockMs)
@@ -143,11 +150,15 @@ class Sprint9BlackBoxTestSuite {
         assertTrue(env.scheduledDelayMs != null && env.scheduledDelayMs!! > 0L)
 
         env.workoutViewModel.stopWorkout()
+        } finally {
+            vmScope.clear()
+        }
     }
 
     @Test
     fun tc_s9_02_minimize_while_workout_active_without_timer() = runTest(testDispatcher) {
-        val env = FakeEnvironment(backgroundScope, "s9_02.preferences_pb")
+        try {
+        val env = FakeEnvironment(backgroundScope, "s9_02.preferences_pb", vmScope)
         env.bindIslandHandler()
 
         env.workoutViewModel.startWorkout(currentMillis = env.fakeClockMs)
@@ -162,11 +173,15 @@ class Sprint9BlackBoxTestSuite {
         )
 
         env.workoutViewModel.stopWorkout()
+        } finally {
+            vmScope.clear()
+        }
     }
 
     @Test
     fun tc_s9_03_stop_button_in_timer_mode_stops_only_timer_and_switches_to_workout_going() = runTest(testDispatcher) {
-        val env = FakeEnvironment(backgroundScope, "s9_03.preferences_pb")
+        try {
+        val env = FakeEnvironment(backgroundScope, "s9_03.preferences_pb", vmScope)
         env.bindIslandHandler()
 
         env.workoutViewModel.startWorkout(currentMillis = env.fakeClockMs)
@@ -199,11 +214,15 @@ class Sprint9BlackBoxTestSuite {
         )
 
         env.workoutViewModel.stopWorkout()
+        } finally {
+            vmScope.clear()
+        }
     }
 
     @Test
     fun tc_s9_04_stop_button_in_workout_going_mode_saves_workout_and_dismisses_island() = runTest(testDispatcher) {
-        val env = FakeEnvironment(backgroundScope, "s9_04.preferences_pb")
+        try {
+        val env = FakeEnvironment(backgroundScope, "s9_04.preferences_pb", vmScope)
         env.bindIslandHandler(planName = "Upper Power")
 
         env.workoutViewModel.startWorkout(currentMillis = env.fakeClockMs)
@@ -237,11 +256,15 @@ class Sprint9BlackBoxTestSuite {
         env.coordinator.onWillEnterForeground()
         assertFalse(env.workoutViewModel.uiState.value.isWorkoutActive)
         assertEquals(WorkoutLiveIslandState.Inactive, env.workoutViewModel.liveIslandState.value)
+        } finally {
+            vmScope.clear()
+        }
     }
 
     @Test
     fun tc_s9_05_timer_natural_expiry_in_background_auto_transitions_to_workout_going() = runTest(testDispatcher) {
-        val env = FakeEnvironment(backgroundScope, "s9_05.preferences_pb")
+        try {
+        val env = FakeEnvironment(backgroundScope, "s9_05.preferences_pb", vmScope)
         env.bindIslandHandler(planName = "Leg Day")
 
         env.workoutViewModel.startWorkout(currentMillis = env.fakeClockMs)
@@ -280,14 +303,18 @@ class Sprint9BlackBoxTestSuite {
         assertFalse(env.workoutViewModel.uiState.value.isWorkoutActive)
         assertEquals(WorkoutLiveIslandState.Inactive, env.workoutViewModel.liveIslandState.value)
         assertEquals(1, env.workoutViewModel.uiState.value.todayCompletedSets.size)
+        } finally {
+            vmScope.clear()
+        }
     }
 
     @Test
     fun tc_s9_06_minimize_on_home_plan_stats_without_active_workout_never_shows_island() = runTest(testDispatcher) {
-        val env = FakeEnvironment(backgroundScope, "s9_06.preferences_pb")
-        val homeVm = HomeViewModel(env.repository)
-        val planVm = WorkoutPlanViewModel(env.repository)
-        val statsVm = StatsViewModel(env.repository)
+        try {
+        val env = FakeEnvironment(backgroundScope, "s9_06.preferences_pb", vmScope)
+        val homeVm = vmScope.register { HomeViewModel(env.repository) }
+        val planVm = vmScope.register { WorkoutPlanViewModel(env.repository) }
+        val statsVm = vmScope.register { StatsViewModel(env.repository) }
 
         assertFalse(homeVm.uiState.value.selectedDayPlan.planName.isBlank())
         assertEquals(0, planVm.uiState.value.weeklyPlan.count { !it.isRestDay })
@@ -306,11 +333,15 @@ class Sprint9BlackBoxTestSuite {
             )
         )
         assertEquals(null, env.scheduledDelayMs)
+        } finally {
+            vmScope.clear()
+        }
     }
 
     @Test
     fun tc_s9_07_sync_back_to_app_after_stop_timer_from_island() = runTest(testDispatcher) {
-        val env = FakeEnvironment(backgroundScope, "s9_07.preferences_pb")
+        try {
+        val env = FakeEnvironment(backgroundScope, "s9_07.preferences_pb", vmScope)
         env.bindIslandHandler()
 
         env.workoutViewModel.startWorkout(currentMillis = env.fakeClockMs)
@@ -347,5 +378,8 @@ class Sprint9BlackBoxTestSuite {
         assertTrue(env.workoutViewModel.liveIslandState.value is WorkoutLiveIslandState.RestTimerActive)
 
         env.workoutViewModel.stopWorkout()
+        } finally {
+            vmScope.clear()
+        }
     }
 }
